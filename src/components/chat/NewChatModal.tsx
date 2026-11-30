@@ -95,14 +95,14 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
 
         {error && (
           <div className="mx-4 mt-3 p-3 rounded-xl bg-[#F6E2E6] dark:bg-[#4A2532]/70 border border-[#D98BA5] text-[#171613] dark:text-[#F5EFE3] text-xs flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA] shrink-0 mt-0.5" />
+            <AlertCircle className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0 mt-0.5" />
             <span>{error}</span>
           </div>
         )}
 
         <div className="p-2.5 overflow-y-auto flex-1 divide-y divide-[#171613]/8 dark:divide-white/8">
           {isLoading ? (
-            <div className="py-8 text-center text-xs text-[#82796F] dark:text-[#A89F95] font-mono">
+            <div className="py-8 text-center text-xs text-[#635B52] dark:text-[#A89F95] font-mono">
               Searching campus directory...
             </div>
           ) : partners.length > 0 ? (
@@ -129,7 +129,7 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
                       </span>
                       {p.verified && <ShieldCheck className="w-3.5 h-3.5 text-[#D98BA5] shrink-0" />}
                     </div>
-                    <span className="text-[11px] text-[#82796F] dark:text-[#A89F95] font-mono truncate">
+                    <span className="text-[11px] text-[#635B52] dark:text-[#A89F95] font-mono truncate">
                       {p.handle} · {p.department} ({p.level})
                     </span>
                   </div>
@@ -141,13 +141,13 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({
               </button>
             ))
           ) : (
-            <div className="py-8 text-center text-xs text-[#82796F] dark:text-[#A89F95]">
+            <div className="py-8 text-center text-xs text-[#635B52] dark:text-[#A89F95]">
               {searchQuery ? 'No students found matching that name or handle.' : 'Type a name or handle to find coursemates.'}
             </div>
           )}
         </div>
 
-        <div className="p-3 bg-[#E8DDCC]/40 dark:bg-white/5 border-t border-[#171613]/10 dark:border-white/10 text-[11px] text-[#82796F] dark:text-[#A89F95] text-center">
+        <div className="p-3 bg-[#E8DDCC]/40 dark:bg-white/5 border-t border-[#171613]/10 dark:border-white/10 text-[11px] text-[#635B52] dark:text-[#A89F95] text-center">
           Respects campus privacy &amp; mutual blocking restrictions · Dispatches expire in 72h
         </div>
       </div>

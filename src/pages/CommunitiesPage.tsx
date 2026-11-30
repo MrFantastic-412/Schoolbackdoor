@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useStat
 import {
   AlertCircle,
   ArrowLeft,
+  Bookmark,
   Camera,
   Check,
   Compass,
@@ -17,8 +18,11 @@ import {
   Pin,
   Plus,
   RefreshCw,
+  Repeat2,
   Search,
+  Send,
   Settings,
+  Share2,
   Shield,
   ShieldCheck,
   Trash2,
@@ -153,6 +157,30 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
   const [isSavingPostEdit, setIsSavingPostEdit] = useState(false);
   const [confirmDeletePostId, setConfirmDeletePostId] = useState<string | null>(null);
   const [isDeletingPostId, setIsDeletingPostId] = useState<string | null>(null);
+  const [membersError, setMembersError] = useState<string | null>(null);
+  const [expandedCommentPostIds, setExpandedCommentPostIds] = useState<Set<string>>(() => new Set());
+  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
+  const [replyTargetByPost, setReplyTargetByPost] = useState<
+    Record<string, { commentId: string; authorName: string } | null>
+  >({});
+  const [submittingCommentPostId, setSubmittingCommentPostId] = useState<string | null>(null);
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
+  const [editingCommentDraft, setEditingCommentDraft] = useState('');
+  const [isSavingCommentEdit, setIsSavingCommentEdit] = useState(false);
+  const [deletingCommentId, setDeletingCommentId] = useState<string | null>(null);
+  const [copiedPostId, setCopiedPostId] = useState<string | null>(null);
+  const inFlightLikesRef = useRef<Set<string>>(new Set());
+  const inFlightRepostsRef = useRef<Set<string>>(new Set());
+  const inFlightSavesRef = useRef<Set<string>>(new Set());
+  const feedbackTimerRef = useRef<number | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current !== null) window.clearTimeout(feedbackTimerRef.current);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
 
   const [createForm, setCreateForm] = useState({
     name: '',
@@ -177,7 +205,8 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
   const showNotice = (text: string, isError = false) => {
     triggerHaptic(isError ? 'error' : 'success');
     setActionFeedback({ text, isError });
-    setTimeout(() => setActionFeedback(null), 3500);
+    if (feedbackTimerRef.current !== null) window.clearTimeout(feedbackTimerRef.current);
+    feedbackTimerRef.current = window.setTimeout(() => setActionFeedback(null), 3500);
   };
 
   const selectedCommunity = communities.find((c) => c.id === selectedCommunityId) || null;
@@ -187,6 +216,32 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
     setDetailTab(requestedTab);
     onClearRequestedTab?.();
   }, [onClearRequestedTab, requestedTab]);
+
+  const reloadCommunityDetails = useCallback(async () => {
+    if (!selectedCommunityId) return;
+    setIsLoadingDetails(true);
+    setCommunityPostsError(null);
+    setMembersError(null);
+    postsLockRef.current = false;
+    const [postsResult, membersResult] = await Promise.allSettled([
+      api.getCommunityPostsPaginated(selectedCommunityId, { limit: 15, offset: 0 }),
+      api.getCommunityMembers(selectedCommunityId),
+    ]);
+    if (postsResult.status === 'fulfilled') {
+      const postsPage = postsResult.value;
+      setCommunityPosts(postsPage.posts || []);
+      setHasMoreCommunityPosts(Boolean(postsPage.hasMore));
+      setCommunityPostsOffset(postsPage.nextOffset ?? (postsPage.posts?.length || 0));
+    } else {
+      setCommunityPostsError(postsResult.reason?.message || 'Failed to load community posts.');
+    }
+    if (membersResult.status === 'fulfilled') {
+      setCommunityMembers(membersResult.value);
+    } else {
+      setMembersError(membersResult.reason?.message || 'Failed to load community roster.');
+    }
+    setIsLoadingDetails(false);
+  }, [selectedCommunityId]);
 
   useEffect(() => {
     if (!selectedCommunityId) return;
@@ -198,6 +253,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
     setEditPostDraft('');
     setConfirmDeletePostId(null);
     setCommunityPostsError(null);
+    setMembersError(null);
     setDiscussionImages([]);
     setDiscussionImageError(null);
     setAnnouncementImages([]);
@@ -205,28 +261,31 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
     setCommunityPosts([]);
     setCommunityPostsOffset(0);
     setHasMoreCommunityPosts(false);
+    setExpandedCommentPostIds(new Set());
+    setReplyTargetByPost({});
+    setEditingCommentId(null);
     postsLockRef.current = false;
 
     const loadData = async () => {
-      try {
-        const [postsPage, members] = await Promise.all([
-          api.getCommunityPostsPaginated(selectedCommunityId, { limit: 15, offset: 0 }),
-          api.getCommunityMembers(selectedCommunityId),
-        ]);
-        if (isMounted) {
-          setCommunityPosts(postsPage.posts || []);
-          setHasMoreCommunityPosts(Boolean(postsPage.hasMore));
-          setCommunityPostsOffset(postsPage.nextOffset ?? (postsPage.posts?.length || 0));
-          setCommunityMembers(members);
-        }
-      } catch (err: any) {
-        console.error('Failed to load community details:', err);
-        if (isMounted) {
-          setCommunityPostsError(err?.message || 'Failed to load community posts.');
-        }
-      } finally {
-        if (isMounted) setIsLoadingDetails(false);
+      const [postsResult, membersResult] = await Promise.allSettled([
+        api.getCommunityPostsPaginated(selectedCommunityId, { limit: 15, offset: 0 }),
+        api.getCommunityMembers(selectedCommunityId),
+      ]);
+      if (!isMounted) return;
+      if (postsResult.status === 'fulfilled') {
+        const postsPage = postsResult.value;
+        setCommunityPosts(postsPage.posts || []);
+        setHasMoreCommunityPosts(Boolean(postsPage.hasMore));
+        setCommunityPostsOffset(postsPage.nextOffset ?? (postsPage.posts?.length || 0));
+      } else {
+        setCommunityPostsError(postsResult.reason?.message || 'Failed to load community posts.');
       }
+      if (membersResult.status === 'fulfilled') {
+        setCommunityMembers(membersResult.value);
+      } else {
+        setMembersError(membersResult.reason?.message || 'Failed to load community roster.');
+      }
+      setIsLoadingDetails(false);
     };
 
     loadData();
@@ -597,6 +656,235 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
     }
   };
 
+  const handleToggleLikeCommunityPost = async (post: Post) => {
+    if (!profile?.userId) {
+      showNotice('Please sign in to like posts.', true);
+      return;
+    }
+    if (inFlightLikesRef.current.has(post.id)) return;
+    inFlightLikesRef.current.add(post.id);
+    const prevLiked = Boolean(post.isLiked);
+    const prevLikes = post.likes;
+    const optimisticLiked = !prevLiked;
+    const optimisticLikes = optimisticLiked ? prevLikes + 1 : Math.max(0, prevLikes - 1);
+
+    setCommunityPosts((prev) =>
+      prev.map((p) => (p.id === post.id ? { ...p, isLiked: optimisticLiked, likes: optimisticLikes } : p))
+    );
+    try {
+      const res = await api.toggleLike(post.id);
+      if (res) {
+        const synced = { ...post, isLiked: res.isLiked, likes: res.likes };
+        setCommunityPosts((prev) =>
+          prev.map((p) => (p.id === post.id ? { ...p, isLiked: res.isLiked, likes: res.likes } : p))
+        );
+        onPostUpdated?.(synced);
+      }
+    } catch (err: any) {
+      setCommunityPosts((prev) =>
+        prev.map((p) => (p.id === post.id ? { ...p, isLiked: prevLiked, likes: prevLikes } : p))
+      );
+      showNotice(err?.message || 'Unable to update like right now.', true);
+    } finally {
+      inFlightLikesRef.current.delete(post.id);
+    }
+  };
+
+  const handleToggleRepostCommunityPost = async (post: Post) => {
+    if (!profile?.userId) {
+      showNotice('Please sign in to repost.', true);
+      return;
+    }
+    if (inFlightRepostsRef.current.has(post.id)) return;
+    inFlightRepostsRef.current.add(post.id);
+    const prevReposted = Boolean(post.isReposted);
+    const prevCount = post.reposts || 0;
+    const nextReposted = !prevReposted;
+    const nextCount = nextReposted ? prevCount + 1 : Math.max(0, prevCount - 1);
+
+    setCommunityPosts((prev) =>
+      prev.map((p) => (p.id === post.id ? { ...p, isReposted: nextReposted, reposts: nextCount } : p))
+    );
+    try {
+      const res = await api.toggleRepost(post.id);
+      if (res) {
+        const synced = { ...post, isReposted: res.isReposted, reposts: res.reposts };
+        setCommunityPosts((prev) =>
+          prev.map((p) =>
+            p.id === post.id ? { ...p, isReposted: res.isReposted, reposts: res.reposts } : p
+          )
+        );
+        onPostUpdated?.(synced);
+      }
+    } catch (err: any) {
+      setCommunityPosts((prev) =>
+        prev.map((p) => (p.id === post.id ? { ...p, isReposted: prevReposted, reposts: prevCount } : p))
+      );
+      showNotice(err?.message || 'Unable to update repost right now.', true);
+    } finally {
+      inFlightRepostsRef.current.delete(post.id);
+    }
+  };
+
+  const handleToggleSaveCommunityPost = async (post: Post) => {
+    if (!profile?.userId) {
+      showNotice('Please sign in to save posts.', true);
+      return;
+    }
+    if (inFlightSavesRef.current.has(post.id)) return;
+    inFlightSavesRef.current.add(post.id);
+    const prevSaved = Boolean(post.isSaved);
+    setCommunityPosts((prev) =>
+      prev.map((p) => (p.id === post.id ? { ...p, isSaved: !prevSaved } : p))
+    );
+    try {
+      const res = await api.toggleSavePost(post.id);
+      if (res) {
+        const synced = { ...post, isSaved: res.isSaved };
+        setCommunityPosts((prev) =>
+          prev.map((p) => (p.id === post.id ? { ...p, isSaved: res.isSaved } : p))
+        );
+        onPostUpdated?.(synced);
+      }
+    } catch (err: any) {
+      setCommunityPosts((prev) =>
+        prev.map((p) => (p.id === post.id ? { ...p, isSaved: prevSaved } : p))
+      );
+      showNotice(err?.message || 'Unable to save post.', true);
+    } finally {
+      inFlightSavesRef.current.delete(post.id);
+    }
+  };
+
+  const handleShareCommunityPost = async (post: Post) => {
+    const shareUrl = `${window.location.origin}/?post=${post.id}`;
+    let completed = false;
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: `${post.authorName} · ${selectedCommunity?.acronym || 'Campus'}`,
+          text: post.content.slice(0, 140),
+          url: shareUrl,
+        });
+        completed = true;
+      } else {
+        await navigator.clipboard.writeText(shareUrl);
+        completed = true;
+      }
+    } catch {
+      return;
+    }
+    if (!completed) return;
+    setCopiedPostId(post.id);
+    if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = window.setTimeout(
+      () => setCopiedPostId((cur) => (cur === post.id ? null : cur)),
+      2000
+    );
+    if (profile?.userId) {
+      api
+        .recordPostShare(post.id)
+        .then((res) => {
+          if (!res) return;
+          setCommunityPosts((prev) =>
+            prev.map((p) => (p.id === post.id ? { ...p, sharesCount: res.shares } : p))
+          );
+        })
+        .catch(() => {});
+    }
+  };
+
+  const toggleExpandComments = (postId: string) => {
+    triggerHaptic('tap');
+    setExpandedCommentPostIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(postId)) next.delete(postId);
+      else next.add(postId);
+      return next;
+    });
+  };
+
+  const handleSubmitCommunityComment = async (postId: string, e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profile?.userId) {
+      showNotice('Please sign in to reply.', true);
+      return;
+    }
+    const text = (commentDrafts[postId] || '').trim();
+    if (!text || submittingCommentPostId) return;
+    const replyTarget = replyTargetByPost[postId];
+    setSubmittingCommentPostId(postId);
+    try {
+      const created = await api.addComment(postId, text, replyTarget?.commentId);
+      setCommunityPosts((prev) =>
+        prev.map((p) =>
+          p.id === postId
+            ? {
+                ...p,
+                comments: [...(p.comments || []), created],
+                commentsCount: (p.commentsCount || 0) + 1,
+              }
+            : p
+        )
+      );
+      setCommentDrafts((prev) => ({ ...prev, [postId]: '' }));
+      setReplyTargetByPost((prev) => ({ ...prev, [postId]: null }));
+    } catch (err: any) {
+      showNotice(err?.message || 'Unable to post comment.', true);
+    } finally {
+      setSubmittingCommentPostId(null);
+    }
+  };
+
+  const handleSaveCommunityCommentEdit = async (postId: string, commentId: string) => {
+    if (!editingCommentDraft.trim() || isSavingCommentEdit) return;
+    setIsSavingCommentEdit(true);
+    try {
+      const updated = await api.editComment(commentId, editingCommentDraft.trim());
+      setCommunityPosts((prev) =>
+        prev.map((p) =>
+          p.id === postId
+            ? {
+                ...p,
+                comments: (p.comments || []).map((c) => (c.id === commentId ? { ...c, ...updated } : c)),
+              }
+            : p
+        )
+      );
+      setEditingCommentId(null);
+      setEditingCommentDraft('');
+    } catch (err: any) {
+      showNotice(err?.message || 'Unable to edit comment.', true);
+    } finally {
+      setIsSavingCommentEdit(false);
+    }
+  };
+
+  const handleDeleteCommunityComment = async (postId: string, commentId: string) => {
+    if (deletingCommentId) return;
+    setDeletingCommentId(commentId);
+    try {
+      await api.deleteComment(commentId);
+      setCommunityPosts((prev) =>
+        prev.map((p) =>
+          p.id === postId
+            ? {
+                ...p,
+                comments: (p.comments || []).filter(
+                  (c) => c.id !== commentId && c.parentCommentId !== commentId
+                ),
+                commentsCount: Math.max(0, (p.commentsCount || 1) - 1),
+              }
+            : p
+        )
+      );
+    } catch (err: any) {
+      showNotice(err?.message || 'Unable to delete comment.', true);
+    } finally {
+      setDeletingCommentId(null);
+    }
+  };
+
   const announcementsList = communityPosts.filter((p) => p.isAnnouncement);
   const discussionsList = communityPosts.filter((p) => !p.isAnnouncement);
 
@@ -637,7 +925,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
           <div
             className={`px-4 py-3 rounded-2xl text-xs font-medium flex items-center justify-between gap-2 animate-sb-in ${
               actionFeedback.isError
-                ? 'bg-[#F6E2E6] dark:bg-[#D98BA5]/20 border border-[#C4718E] text-[#171613] dark:text-[#F5EFE3]'
+                ? 'bg-[#F6E2E6] dark:bg-[#D98BA5]/20 border border-[#9E4B68] text-[#171613] dark:text-[#F5EFE3]'
                 : 'glass-dark text-[#F5EFE3]'
             }`}
           >
@@ -666,7 +954,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                   triggerHaptic('tap');
                   setSelectedCommunityId(null);
                 }}
-                className="inline-flex items-center gap-1.5 text-xs text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] font-medium transition-colors cursor-pointer py-1.5"
+                className="inline-flex items-center gap-1.5 text-xs text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] font-medium transition-colors cursor-pointer py-1.5"
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>Return to Guilds Directory</span>
@@ -691,7 +979,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                 >
                   {selectedCommunity.isJoined ? (
                     <>
-                      <Check className="w-3.5 h-3.5 text-[#C4718E]" />
+                      <Check className="w-3.5 h-3.5 text-[#9E4B68]" />
                       <span>Joined Guild</span>
                     </>
                   ) : (
@@ -717,12 +1005,12 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                   <span className="text-[11px] text-[#171613] dark:text-[#F5EFE3] bg-[#F6E2E6] dark:bg-[#D98BA5]/20 border border-[#D98BA5]/50 px-2.5 py-0.5 rounded-lg font-semibold flex items-center gap-1">
                     {selectedCommunity.userRole === 'lead' ? (
                       <>
-                        <Crown className="w-3 h-3 text-[#C4718E]" />
+                        <Crown className="w-3 h-3 text-[#9E4B68]" />
                         <span>Guild Lead</span>
                       </>
                     ) : selectedCommunity.userRole === 'moderator' ? (
                       <>
-                        <Shield className="w-3 h-3 text-[#C4718E]" />
+                        <Shield className="w-3 h-3 text-[#9E4B68]" />
                         <span>Guild Moderator</span>
                       </>
                     ) : (
@@ -736,25 +1024,25 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                 <h1 className="font-serif text-2xl md:text-3xl font-bold tracking-tight text-[#171613] dark:text-[#F5EFE3]">
                   {selectedCommunity.name}
                 </h1>
-                <p className="text-xs md:text-sm text-[#82796F] dark:text-[#A89F95] mt-2 leading-relaxed">
+                <p className="text-xs md:text-sm text-[#635B52] dark:text-[#A89F95] mt-2 leading-relaxed">
                   {selectedCommunity.description}
                 </p>
               </div>
 
-              <div className="pt-3 border-t border-[#171613]/10 dark:border-[#F5EFE3]/10 flex flex-wrap items-center justify-between gap-3 text-xs text-[#82796F] dark:text-[#A89F95]">
+              <div className="pt-3 border-t border-[#171613]/10 dark:border-[#F5EFE3]/10 flex flex-wrap items-center justify-between gap-3 text-xs text-[#635B52] dark:text-[#A89F95]">
                 <div className="flex items-center gap-4 flex-wrap">
                   <div className="flex items-center gap-1.5 text-[#171613] dark:text-[#F5EFE3]">
-                    <MapPin className="w-3.5 h-3.5 text-[#C4718E]" />
+                    <MapPin className="w-3.5 h-3.5 text-[#9E4B68]" />
                     <span>{selectedCommunity.location}</span>
                   </div>
                   <div className="flex items-center gap-1.5 font-mono text-[#171613] dark:text-[#F5EFE3] font-medium tabular-nums">
-                    <Users className="w-3.5 h-3.5 text-[#82796F] dark:text-[#A89F95]" />
+                    <Users className="w-3.5 h-3.5 text-[#635B52] dark:text-[#A89F95]" />
                     <span>{selectedCommunity.memberCount.toLocaleString()} Students Enrolled</span>
                   </div>
                 </div>
 
                 {selectedCommunity.leaders && (
-                  <div className="text-[11px] text-[#82796F] dark:text-[#A89F95] italic">
+                  <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] italic">
                     {selectedCommunity.leaders}
                   </div>
                 )}
@@ -785,7 +1073,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                               triggerHaptic('tap');
                               setIsAnnouncementModalOpen(true);
                             }}
-                            className="text-[11px] text-[#C4718E] dark:text-[#E5A4BA] hover:text-[#171613] dark:hover:text-[#F5EFE3] flex items-center gap-1 font-semibold cursor-pointer"
+                            className="text-[11px] text-[#9E4B68] dark:text-[#E5A4BA] hover:text-[#171613] dark:hover:text-[#F5EFE3] flex items-center gap-1 font-semibold cursor-pointer"
                           >
                             <Megaphone className="w-3 h-3" />
                             <span>Post Pinned Announcement Instead</span>
@@ -801,17 +1089,17 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                         placeholder={`Share a post, meme, question, or @tag members in ${selectedCommunity.acronym}...`}
                         rows={2}
                         disabled={isSubmittingDiscussion}
-                        className="w-full p-3 glass-input rounded-xl text-xs md:text-sm text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#82796F] dark:placeholder:text-[#A89F95] resize-none"
+                        className="w-full p-3 glass-input rounded-xl text-xs md:text-sm text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#635B52] dark:placeholder:text-[#A89F95] resize-none"
                       />
 
                       {discussionImageUpload?.active && (
                         <div className="px-3 py-2 rounded-xl glass-subtle text-[11px] flex flex-col gap-1.5">
                           <div className="flex items-center justify-between text-[#171613] dark:text-[#F5EFE3]">
                             <span className="inline-flex items-center gap-1.5">
-                              <Loader2 className="w-3 h-3 animate-spin text-[#C4718E]" />
+                              <Loader2 className="w-3 h-3 animate-spin text-[#9E4B68]" />
                               <span>{discussionImageUpload.label}</span>
                             </span>
-                            <span className="font-mono tabular-nums text-[#82796F] dark:text-[#A89F95]">
+                            <span className="font-mono tabular-nums text-[#635B52] dark:text-[#A89F95]">
                               {discussionImageUpload.progress}%
                             </span>
                           </div>
@@ -887,12 +1175,12 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                             }}
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl glass-subtle text-xs font-medium text-[#171613] dark:text-[#F5EFE3] cursor-pointer disabled:opacity-45"
                           >
-                            <Camera className="w-3.5 h-3.5 text-[#C4718E]" />
+                            <Camera className="w-3.5 h-3.5 text-[#9E4B68]" />
                             <span>
                               Add Photo ({discussionImages.length}/{MAX_ATTACHMENTS_POST})
                             </span>
                           </button>
-                          <span className="text-[10px] font-mono text-[#82796F] dark:text-[#A89F95]">
+                          <span className="text-[10px] font-mono text-[#635B52] dark:text-[#A89F95]">
                             {IMAGE_UPLOAD_GUIDANCE}
                           </span>
                         </div>
@@ -941,13 +1229,13 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                         tone={post.isAdminPost || post.isAnnouncement ? 'cream' : 'subtle'}
                         padding="md"
                         className={`flex flex-col gap-2.5 ${
-                          post.isAdminPost || post.isAnnouncement ? 'border-[#C4718E]/45 dark:border-[#D98BA5]/40' : ''
+                          post.isAdminPost || post.isAnnouncement ? 'border-[#9E4B68]/45 dark:border-[#D98BA5]/40' : ''
                         }`}
                       >
                         {(post.isAdminPost || post.isAnnouncement || post.isPinned || post.isFeatured) && (
                           <div className="flex flex-wrap items-center gap-2 pb-2 border-b border-[#171613]/8 dark:border-[#F5EFE3]/10 text-[11px]">
                             {(post.isAdminPost || post.isAnnouncement) && (
-                              <span className="inline-flex items-center gap-1.5 font-semibold text-[#C4718E] dark:text-[#E5A4BA]">
+                              <span className="inline-flex items-center gap-1.5 font-semibold text-[#9E4B68] dark:text-[#E5A4BA]">
                                 <Megaphone className="w-3 h-3 shrink-0" />
                                 <span>Official Admin Notice</span>
                               </span>
@@ -955,7 +1243,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                             {post.isPinned && (
                               <span className="inline-flex items-center gap-1 font-medium text-[#171613] dark:text-[#F5EFE3]">
                                 {(post.isAdminPost || post.isAnnouncement) && <span aria-hidden="true">·</span>}
-                                <Pin className="w-3 h-3 text-[#C4718E] dark:text-[#E5A4BA] shrink-0" />
+                                <Pin className="w-3 h-3 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0" />
                                 <span>Pinned</span>
                               </span>
                             )}
@@ -987,19 +1275,19 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                                 disabled={!post.authorId || post.isAnonymous || !onViewUserProfile}
                                 onClick={() => post.authorId && !post.isAnonymous && onViewUserProfile?.(post.authorId)}
                                 className={`font-semibold text-[#171613] dark:text-[#F5EFE3] flex items-center gap-1 text-left ${
-                                  post.authorId && !post.isAnonymous && onViewUserProfile ? 'hover:text-[#C4718E] dark:hover:text-[#E5A4BA] cursor-pointer' : ''
+                                  post.authorId && !post.isAnonymous && onViewUserProfile ? 'hover:text-[#9E4B68] dark:hover:text-[#E5A4BA] cursor-pointer' : ''
                                 }`}
                               >
                                 {post.authorName}
                                 {post.verified && <ShieldCheck className="w-3 h-3 text-[#D98BA5] shrink-0" />}
                               </button>
-                              <span className="text-[10px] text-[#82796F] dark:text-[#A89F95] truncate">
+                              <span className="text-[10px] text-[#635B52] dark:text-[#A89F95] truncate">
                                 {post.authorHandle} · {post.department}
                               </span>
                             </div>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
-                            <span className="text-[10px] font-mono text-[#82796F] dark:text-[#A89F95]">
+                            <span className="text-[10px] font-mono text-[#635B52] dark:text-[#A89F95]">
                               {new Date(post.timestamp).toLocaleDateString([], { month: 'short', day: 'numeric' })}
                             </span>
                             {(isPostAuthor || canDeletePost) && !isEditingThis && (
@@ -1014,7 +1302,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                                     }}
                                     aria-label="Edit discussion"
                                     title="Edit discussion"
-                                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] hover:bg-[#E8DDCC]/55 dark:hover:bg-[#23211C] cursor-pointer transition-colors"
+                                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] hover:bg-[#E8DDCC]/55 dark:hover:bg-[#23211C] cursor-pointer transition-colors"
                                   >
                                     <Pencil className="w-3 h-3" />
                                   </button>
@@ -1026,7 +1314,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                                         type="button"
                                         disabled={isDeletingPostId === post.id}
                                         onClick={() => handleDeleteCommunityPost(post.id)}
-                                        className="px-2 py-0.5 rounded-lg bg-[#C4718E] text-[#FFFCF7] text-[10px] font-semibold cursor-pointer"
+                                        className="px-2 py-0.5 rounded-lg bg-[#9E4B68] text-[#FFFCF7] text-[10px] font-semibold cursor-pointer"
                                       >
                                         {isDeletingPostId === post.id ? '...' : 'Delete'}
                                       </button>
@@ -1034,7 +1322,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                                         type="button"
                                         disabled={isDeletingPostId === post.id}
                                         onClick={() => setConfirmDeletePostId(null)}
-                                        className="px-2 py-0.5 rounded-lg glass-subtle text-[10px] text-[#82796F] dark:text-[#A89F95] cursor-pointer"
+                                        className="px-2 py-0.5 rounded-lg glass-subtle text-[10px] text-[#635B52] dark:text-[#A89F95] cursor-pointer"
                                       >
                                         Cancel
                                       </button>
@@ -1048,7 +1336,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                                       }}
                                       aria-label="Delete discussion"
                                       title="Delete discussion"
-                                      className="w-7 h-7 rounded-lg flex items-center justify-center text-[#82796F] dark:text-[#A89F95] hover:text-[#C4718E] hover:bg-[#F6E2E6]/60 dark:hover:bg-[#D98BA5]/20 cursor-pointer transition-colors"
+                                      className="w-7 h-7 rounded-lg flex items-center justify-center text-[#635B52] dark:text-[#A89F95] hover:text-[#9E4B68] hover:bg-[#F6E2E6]/60 dark:hover:bg-[#D98BA5]/20 cursor-pointer transition-colors"
                                     >
                                       <Trash2 className="w-3 h-3" />
                                     </button>
@@ -1100,7 +1388,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                               onMentionClick={onViewUserProfile}
                             />
                             {post.isEdited && (
-                              <span className="ml-1.5 text-[10px] font-mono text-[#82796F] dark:text-[#A89F95]">
+                              <span className="ml-1.5 text-[10px] font-mono text-[#635B52] dark:text-[#A89F95]">
                                 (edited)
                               </span>
                             )}
@@ -1130,21 +1418,73 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                           />
                         )}
 
-                        <div className="pt-2 border-t border-[#171613]/8 dark:border-[#F5EFE3]/10 flex items-center justify-between text-[11px] text-[#82796F] dark:text-[#A89F95]">
-                          <div className="flex items-center gap-3 tabular-nums">
-                            <span className="flex items-center gap-1 font-mono">
-                              <Heart className="w-3 h-3 text-[#C4718E]" />
+                        <div className="pt-2 border-t border-[#171613]/8 dark:border-[#F5EFE3]/10 flex items-center justify-between gap-2 flex-wrap text-[11px] text-[#635B52] dark:text-[#A89F95]">
+                          <div className="flex items-center gap-1.5 sm:gap-2.5 tabular-nums flex-wrap">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleLikeCommunityPost(post)}
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg font-mono transition-colors cursor-pointer ${
+                                post.isLiked
+                                  ? 'bg-[#F6E2E6] dark:bg-[#D98BA5]/25 text-[#9E4B68] dark:text-[#E5A4BA] font-semibold'
+                                  : 'hover:bg-[#E8DDCC]/55 dark:hover:bg-[#23211C] text-[#171613]/80 dark:text-[#F5EFE3]/80'
+                              }`}
+                              aria-label={post.isLiked ? 'Unlike post' : 'Like post'}
+                            >
+                              <Heart className={`w-3 h-3 ${post.isLiked ? 'fill-[#9E4B68] text-[#9E4B68]' : 'text-[#9E4B68]'}`} />
                               <span>{post.likes}</span>
-                            </span>
-                            <span className="flex items-center gap-1 font-mono">
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => toggleExpandComments(post.id)}
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg font-mono transition-colors cursor-pointer ${
+                                expandedCommentPostIds.has(post.id)
+                                  ? 'bg-[#E8DDCC]/80 dark:bg-[#2A2722] text-[#171613] dark:text-[#F5EFE3] font-semibold'
+                                  : 'hover:bg-[#E8DDCC]/55 dark:hover:bg-[#23211C]'
+                              }`}
+                              aria-label="Toggle comments"
+                            >
                               <MessageCircle className="w-3 h-3" />
                               <span>{post.commentsCount}</span>
-                            </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleRepostCommunityPost(post)}
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg font-mono transition-colors cursor-pointer ${
+                                post.isReposted
+                                  ? 'bg-[#F6E2E6] dark:bg-[#D98BA5]/25 text-[#9E4B68] dark:text-[#E5A4BA] font-semibold'
+                                  : 'hover:bg-[#E8DDCC]/55 dark:hover:bg-[#23211C]'
+                              }`}
+                              aria-label="Repost"
+                            >
+                              <Repeat2 className="w-3 h-3" />
+                              <span>{post.reposts || 0}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleSaveCommunityPost(post)}
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg font-mono transition-colors cursor-pointer ${
+                                post.isSaved
+                                  ? 'bg-[#F6E2E6] dark:bg-[#D98BA5]/25 text-[#9E4B68] dark:text-[#E5A4BA]'
+                                  : 'hover:bg-[#E8DDCC]/55 dark:hover:bg-[#23211C]'
+                              }`}
+                              aria-label={post.isSaved ? 'Remove bookmark' : 'Save post'}
+                            >
+                              <Bookmark className={`w-3 h-3 ${post.isSaved ? 'fill-[#9E4B68]' : ''}`} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleShareCommunityPost(post)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg font-mono hover:bg-[#E8DDCC]/55 dark:hover:bg-[#23211C] transition-colors cursor-pointer"
+                              aria-label="Share post"
+                            >
+                              {copiedPostId === post.id ? <Check className="w-3 h-3 text-[#9E4B68]" /> : <Share2 className="w-3 h-3" />}
+                              {(post.sharesCount || 0) > 0 && <span>{post.sharesCount}</span>}
+                            </button>
                           </div>
                           <div className="flex items-center gap-3">
                             {post.location && (
                               <span className="text-[10px] text-[#171613]/80 dark:text-[#F5EFE3]/85 flex items-center gap-1">
-                                <MapPin className="w-3 h-3 text-[#C4718E]" />
+                                <MapPin className="w-3 h-3 text-[#9E4B68]" />
                                 <span>{post.location.name}</span>
                               </span>
                             )}
@@ -1161,8 +1501,8 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                               }}
                               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-medium transition-colors ${
                                 reportedPostIds.has(post.id)
-                                  ? 'bg-[#F6E2E6]/80 dark:bg-[#D98BA5]/20 text-[#C4718E] dark:text-[#E5A4BA] cursor-default'
-                                  : 'hover:text-[#C4718E] dark:hover:text-[#E5A4BA] hover:bg-[#F6E2E6]/60 dark:hover:bg-[#D98BA5]/15 cursor-pointer'
+                                  ? 'bg-[#F6E2E6]/80 dark:bg-[#D98BA5]/20 text-[#9E4B68] dark:text-[#E5A4BA] cursor-default'
+                                  : 'hover:text-[#9E4B68] dark:hover:text-[#E5A4BA] hover:bg-[#F6E2E6]/60 dark:hover:bg-[#D98BA5]/15 cursor-pointer'
                               }`}
                             >
                               <Flag className="w-3 h-3" />
@@ -1170,6 +1510,235 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                             </button>
                           </div>
                         </div>
+
+                        {expandedCommentPostIds.has(post.id) && (
+                          <div className="mt-1 pt-3 border-t border-[#171613]/8 dark:border-[#F5EFE3]/10 flex flex-col gap-2.5">
+                            {(post.comments || []).length === 0 ? (
+                              <p className="text-[11px] text-[#635B52] dark:text-[#A89F95] italic">
+                                No comments yet. Start the discussion below.
+                              </p>
+                            ) : (
+                              <div className="flex flex-col gap-2">
+                                {(post.comments || [])
+                                  .filter((c) => !c.parentCommentId)
+                                  .map((comment) => {
+                                    const replies = (post.comments || []).filter(
+                                      (r) => r.parentCommentId === comment.id
+                                    );
+                                    const isCommentAuthor = Boolean(
+                                      profile?.userId && comment.authorId === profile.userId
+                                    );
+                                    const canDeleteComment = Boolean(
+                                      isCommentAuthor || profile?.role === 'admin'
+                                    );
+                                    return (
+                                      <div key={comment.id} className="flex flex-col gap-1.5">
+                                        <div className="p-2.5 rounded-xl bg-[#FFFCF7]/75 dark:bg-[#1E1C18]/80 border border-[#171613]/8 dark:border-[#F5EFE3]/10 text-xs">
+                                          <div className="flex items-center justify-between gap-2">
+                                            <button
+                                              type="button"
+                                              disabled={!comment.authorId || comment.authorId === 'anonymous' || !onViewUserProfile}
+                                              onClick={() =>
+                                                comment.authorId &&
+                                                comment.authorId !== 'anonymous' &&
+                                                onViewUserProfile?.(comment.authorId)
+                                              }
+                                              className="font-semibold text-[#171613] dark:text-[#F5EFE3] text-[11px] text-left cursor-pointer hover:text-[#9E4B68]"
+                                            >
+                                              {comment.authorName}
+                                            </button>
+                                            <div className="flex items-center gap-1.5 text-[10px] text-[#635B52] dark:text-[#A89F95]">
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setReplyTargetByPost((prev) => ({
+                                                    ...prev,
+                                                    [post.id]: {
+                                                      commentId: comment.id,
+                                                      authorName: comment.authorName,
+                                                    },
+                                                  }))
+                                                }
+                                                className="hover:text-[#9E4B68] cursor-pointer"
+                                              >
+                                                Reply
+                                              </button>
+                                              {isCommentAuthor && editingCommentId !== comment.id && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => {
+                                                    setEditingCommentId(comment.id);
+                                                    setEditingCommentDraft(comment.content);
+                                                  }}
+                                                  className="hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
+                                                >
+                                                  Edit
+                                                </button>
+                                              )}
+                                              {canDeleteComment && (
+                                                <button
+                                                  type="button"
+                                                  disabled={deletingCommentId === comment.id}
+                                                  onClick={() => handleDeleteCommunityComment(post.id, comment.id)}
+                                                  className="hover:text-[#9E4B68] cursor-pointer"
+                                                >
+                                                  {deletingCommentId === comment.id ? '...' : 'Delete'}
+                                                </button>
+                                              )}
+                                            </div>
+                                          </div>
+                                          {editingCommentId === comment.id ? (
+                                            <div className="mt-1.5 flex items-center gap-1.5">
+                                              <input
+                                                type="text"
+                                                value={editingCommentDraft}
+                                                onChange={(e) => setEditingCommentDraft(e.target.value)}
+                                                className="flex-1 px-2.5 py-1 rounded-lg glass-input text-xs"
+                                              />
+                                              <GlassButton
+                                                size="sm"
+                                                variant="pink"
+                                                disabled={isSavingCommentEdit || !editingCommentDraft.trim()}
+                                                onClick={() => handleSaveCommunityCommentEdit(post.id, comment.id)}
+                                              >
+                                                Save
+                                              </GlassButton>
+                                              <GlassButton
+                                                size="sm"
+                                                variant="ghost"
+                                                onClick={() => setEditingCommentId(null)}
+                                              >
+                                                Cancel
+                                              </GlassButton>
+                                            </div>
+                                          ) : (
+                                            <p className="mt-1 text-[#171613]/90 dark:text-[#F5EFE3]/90 break-words">
+                                              <MentionText
+                                                text={comment.content}
+                                                mentions={comment.mentions}
+                                                onMentionClick={onViewUserProfile}
+                                              />
+                                              {comment.isEdited && (
+                                                <span className="ml-1 text-[10px] font-mono text-[#635B52] dark:text-[#A89F95]">(edited)</span>
+                                              )}
+                                            </p>
+                                          )}
+                                        </div>
+                                        {replies.length > 0 && (
+                                          <div className="pl-4 ml-2 border-l border-[#D98BA5]/45 flex flex-col gap-1.5">
+                                            {replies.map((reply) => {
+                                              const isReplyAuthor = Boolean(
+                                                profile?.userId && reply.authorId === profile.userId
+                                              );
+                                              const canDeleteReply = Boolean(
+                                                isReplyAuthor || profile?.role === 'admin'
+                                              );
+                                              return (
+                                                <div
+                                                  key={reply.id}
+                                                  className="p-2 rounded-xl bg-[#FFFCF7]/55 dark:bg-[#1E1C18]/55 border border-[#171613]/6 dark:border-[#F5EFE3]/8 text-xs"
+                                                >
+                                                  <div className="flex items-center justify-between gap-2">
+                                                    <span className="font-semibold text-[11px] text-[#171613] dark:text-[#F5EFE3]">
+                                                      {reply.authorName}
+                                                    </span>
+                                                    <div className="flex items-center gap-1.5 text-[10px] text-[#635B52] dark:text-[#A89F95]">
+                                                      {isReplyAuthor && editingCommentId !== reply.id && (
+                                                        <button
+                                                          type="button"
+                                                          onClick={() => {
+                                                            setEditingCommentId(reply.id);
+                                                            setEditingCommentDraft(reply.content);
+                                                          }}
+                                                          className="hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
+                                                        >
+                                                          Edit
+                                                        </button>
+                                                      )}
+                                                      {canDeleteReply && (
+                                                        <button
+                                                          type="button"
+                                                          disabled={deletingCommentId === reply.id}
+                                                          onClick={() => handleDeleteCommunityComment(post.id, reply.id)}
+                                                          className="hover:text-[#9E4B68] cursor-pointer"
+                                                        >
+                                                          {deletingCommentId === reply.id ? '...' : 'Delete'}
+                                                        </button>
+                                                      )}
+                                                    </div>
+                                                  </div>
+                                                  <p className="mt-0.5 text-[#171613]/90 dark:text-[#F5EFE3]/90 break-words">
+                                                    <MentionText
+                                                      text={reply.content}
+                                                      mentions={reply.mentions}
+                                                      onMentionClick={onViewUserProfile}
+                                                    />
+                                                  </p>
+                                                </div>
+                                              );
+                                            })}
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })}
+                              </div>
+                            )}
+
+                            {isJoined ? (
+                              <form
+                                onSubmit={(e) => handleSubmitCommunityComment(post.id, e)}
+                                className="flex flex-col gap-1.5"
+                              >
+                                {replyTargetByPost[post.id] && (
+                                  <div className="flex items-center justify-between text-[11px] text-[#9E4B68] dark:text-[#E5A4BA] px-1">
+                                    <span>Replying to {replyTargetByPost[post.id]?.authorName}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setReplyTargetByPost((prev) => ({ ...prev, [post.id]: null }))
+                                      }
+                                      className="underline cursor-pointer"
+                                    >
+                                      Cancel reply
+                                    </button>
+                                  </div>
+                                )}
+                                <div className="flex items-center gap-2">
+                                  <div className="flex-1">
+                                    <MentionInput
+                                      as="input"
+                                      value={commentDrafts[post.id] || ''}
+                                      onChange={(val) =>
+                                        setCommentDrafts((prev) => ({ ...prev, [post.id]: val }))
+                                      }
+                                      communityId={selectedCommunity.id}
+                                      placeholder="Write a comment or @mention..."
+                                      disabled={submittingCommentPostId === post.id}
+                                      className="w-full px-3 py-2 glass-input rounded-xl text-xs"
+                                    />
+                                  </div>
+                                  <GlassButton
+                                    type="submit"
+                                    variant="pink"
+                                    size="sm"
+                                    loading={submittingCommentPostId === post.id}
+                                    disabled={
+                                      !(commentDrafts[post.id] || '').trim() ||
+                                      submittingCommentPostId === post.id
+                                    }
+                                  >
+                                    <Send className="w-3 h-3" />
+                                  </GlassButton>
+                                </div>
+                              </form>
+                            ) : (
+                              <p className="text-[11px] text-[#635B52] dark:text-[#A89F95]">
+                                Join this community to add a comment or reply.
+                              </p>
+                            )}
+                          </div>
+                        )}
                       </GlassCard>
                       );
                     })}
@@ -1179,10 +1748,14 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                     {communityPostsError && (
                       <GlassCard tone="pink" padding="md" className="flex items-center justify-between gap-3 text-xs">
                         <div className="flex items-center gap-2 text-[#171613] dark:text-[#F5EFE3]">
-                          <AlertCircle className="w-4 h-4 text-[#C4718E] shrink-0" />
+                          <AlertCircle className="w-4 h-4 text-[#9E4B68] shrink-0" />
                           <span>{communityPostsError}</span>
                         </div>
-                        <GlassButton variant="black" size="sm" onClick={handleLoadMoreCommunityPosts}>
+                        <GlassButton
+                          variant="black"
+                          size="sm"
+                          onClick={hasMoreCommunityPosts ? handleLoadMoreCommunityPosts : reloadCommunityDetails}
+                        >
                           <RefreshCw className="w-3.5 h-3.5" />
                           <span>Retry</span>
                         </GlassButton>
@@ -1196,16 +1769,16 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                 ) : communityPostsError ? (
                   <GlassCard tone="pink" padding="md" className="flex items-center justify-between gap-3 text-xs">
                     <div className="flex items-center gap-2 text-[#171613] dark:text-[#F5EFE3]">
-                      <AlertCircle className="w-4 h-4 text-[#C4718E] shrink-0" />
+                      <AlertCircle className="w-4 h-4 text-[#9E4B68] shrink-0" />
                       <span>{communityPostsError}</span>
                     </div>
-                    <GlassButton variant="black" size="sm" onClick={handleLoadMoreCommunityPosts}>
+                    <GlassButton variant="black" size="sm" onClick={reloadCommunityDetails}>
                       <RefreshCw className="w-3.5 h-3.5" />
                       <span>Retry</span>
                     </GlassButton>
                   </GlassCard>
                 ) : (
-                  <GlassCard tone="subtle" padding="lg" className="text-center text-xs text-[#82796F] dark:text-[#A89F95]">
+                  <GlassCard tone="subtle" padding="lg" className="text-center text-xs text-[#635B52] dark:text-[#A89F95]">
                     No discussions posted in this community yet. Be the first to start a conversation!
                   </GlassCard>
                 )}
@@ -1249,7 +1822,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                             )}
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
-                            <span className="text-[11px] font-mono text-[#82796F] dark:text-[#A89F95]">
+                            <span className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95]">
                               {new Date(ann.timestamp).toLocaleDateString([], {
                                 month: 'short',
                                 day: 'numeric',
@@ -1268,7 +1841,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                                     }}
                                     aria-label="Edit announcement"
                                     title="Edit announcement"
-                                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] hover:bg-[#FFFCF7]/70 dark:hover:bg-[#23211C] cursor-pointer transition-colors"
+                                    className="w-7 h-7 rounded-lg flex items-center justify-center text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] hover:bg-[#FFFCF7]/70 dark:hover:bg-[#23211C] cursor-pointer transition-colors"
                                   >
                                     <Pencil className="w-3 h-3" />
                                   </button>
@@ -1280,7 +1853,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                                         type="button"
                                         disabled={isDeletingPostId === ann.id}
                                         onClick={() => handleDeleteCommunityPost(ann.id)}
-                                        className="px-2 py-0.5 rounded-lg bg-[#C4718E] text-[#FFFCF7] text-[10px] font-semibold cursor-pointer"
+                                        className="px-2 py-0.5 rounded-lg bg-[#9E4B68] text-[#FFFCF7] text-[10px] font-semibold cursor-pointer"
                                       >
                                         {isDeletingPostId === ann.id ? '...' : 'Delete'}
                                       </button>
@@ -1288,7 +1861,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                                         type="button"
                                         disabled={isDeletingPostId === ann.id}
                                         onClick={() => setConfirmDeletePostId(null)}
-                                        className="px-2 py-0.5 rounded-lg glass-subtle text-[10px] text-[#82796F] dark:text-[#A89F95] cursor-pointer"
+                                        className="px-2 py-0.5 rounded-lg glass-subtle text-[10px] text-[#635B52] dark:text-[#A89F95] cursor-pointer"
                                       >
                                         Cancel
                                       </button>
@@ -1302,7 +1875,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                                       }}
                                       aria-label="Delete announcement"
                                       title="Delete announcement"
-                                      className="w-7 h-7 rounded-lg flex items-center justify-center text-[#82796F] dark:text-[#A89F95] hover:text-[#C4718E] hover:bg-[#FFFCF7]/70 dark:hover:bg-[#23211C] cursor-pointer transition-colors"
+                                      className="w-7 h-7 rounded-lg flex items-center justify-center text-[#635B52] dark:text-[#A89F95] hover:text-[#9E4B68] hover:bg-[#FFFCF7]/70 dark:hover:bg-[#23211C] cursor-pointer transition-colors"
                                     >
                                       <Trash2 className="w-3 h-3" />
                                     </button>
@@ -1354,7 +1927,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                               onMentionClick={onViewUserProfile}
                             />
                             {ann.isEdited && (
-                              <span className="ml-1.5 text-[10px] font-mono text-[#82796F] dark:text-[#A89F95]">
+                              <span className="ml-1.5 text-[10px] font-mono text-[#635B52] dark:text-[#A89F95]">
                                 (edited)
                               </span>
                             )}
@@ -1384,7 +1957,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                           />
                         )}
 
-                        <div className="pt-2 border-t border-[#171613]/10 dark:border-[#F5EFE3]/10 flex items-center justify-between text-[11px] text-[#82796F] dark:text-[#A89F95] font-mono">
+                        <div className="pt-2 border-t border-[#171613]/10 dark:border-[#F5EFE3]/10 flex items-center justify-between gap-2 flex-wrap text-[11px] text-[#635B52] dark:text-[#A89F95] font-mono">
                           <div className="flex items-center gap-2">
                             <UserAvatar
                               name={ann.authorName}
@@ -1396,8 +1969,27 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                               size="xs"
                               className="w-6 h-6 text-[9px]"
                             />
-                            <Crown className="w-3.5 h-3.5 text-[#C4718E]" />
+                            <Crown className="w-3.5 h-3.5 text-[#9E4B68]" />
                             <span>Posted by {ann.authorName} ({selectedCommunity.acronym} Moderators)</span>
+                          </div>
+                          <div className="flex items-center gap-2 tabular-nums">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleLikeCommunityPost(ann)}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg cursor-pointer ${
+                                ann.isLiked ? 'text-[#9E4B68] dark:text-[#E5A4BA] font-semibold' : 'hover:text-[#171613] dark:hover:text-[#F5EFE3]'
+                              }`}
+                            >
+                              <Heart className={`w-3 h-3 ${ann.isLiked ? 'fill-[#9E4B68] text-[#9E4B68] dark:fill-[#E5A4BA] dark:text-[#E5A4BA]' : ''}`} />
+                              <span>{ann.likes}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleShareCommunityPost(ann)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
+                            >
+                              {copiedPostId === ann.id ? <Check className="w-3 h-3 text-[#9E4B68]" /> : <Share2 className="w-3 h-3" />}
+                            </button>
                           </div>
                         </div>
                       </GlassCard>
@@ -1405,7 +1997,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                     })}
                   </div>
                 ) : (
-                  <GlassCard tone="subtle" padding="lg" className="text-center text-xs text-[#82796F] dark:text-[#A89F95]">
+                  <GlassCard tone="subtle" padding="lg" className="text-center text-xs text-[#635B52] dark:text-[#A89F95]">
                     No pinned announcements posted in this community yet.
                   </GlassCard>
                 )}
@@ -1417,10 +2009,26 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
               <GlassCard tone="subtle" padding="none" className="overflow-hidden divide-y divide-[#171613]/8 dark:divide-[#F5EFE3]/10">
                 <div className="px-4 py-3 bg-[#E8DDCC]/45 dark:bg-[#23211C] border-b border-[#171613]/10 dark:border-[#F5EFE3]/10 flex items-center justify-between text-xs text-[#171613] dark:text-[#F5EFE3] font-medium">
                   <span>Members ({communityMembers.length})</span>
-                  <span className="text-[11px] text-[#82796F] dark:text-[#A89F95]">Tap any member to view profile</span>
+                  <span className="text-[11px] text-[#635B52] dark:text-[#A89F95]">Tap any member to view profile</span>
                 </div>
 
-                {communityMembers.map((member) => (
+                {membersError ? (
+                  <div className="p-4 flex items-center justify-between gap-3 text-xs bg-[#F6E2E6]/65 dark:bg-[#D98BA5]/15">
+                    <div className="flex items-center gap-2 text-[#171613] dark:text-[#F5EFE3]">
+                      <AlertCircle className="w-4 h-4 text-[#9E4B68] shrink-0" />
+                      <span>{membersError}</span>
+                    </div>
+                    <GlassButton variant="black" size="sm" onClick={reloadCommunityDetails}>
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Retry</span>
+                    </GlassButton>
+                  </div>
+                ) : communityMembers.length === 0 && !isLoadingDetails ? (
+                  <div className="p-6 text-center text-xs text-[#635B52] dark:text-[#A89F95]">
+                    No active members found in this roster yet.
+                  </div>
+                ) : (
+                  communityMembers.map((member) => (
                   <div
                     key={member.userId}
                     className="p-4 flex items-center justify-between gap-3 text-xs hover:bg-[#FFFCF7]/60 dark:hover:bg-[#23211C]/70 transition-colors"
@@ -1441,12 +2049,12 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                       />
                       <div className="flex flex-col min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span className="font-semibold text-[#171613] dark:text-[#F5EFE3] truncate group-hover:text-[#C4718E] dark:group-hover:text-[#E5A4BA]">
+                          <span className="font-semibold text-[#171613] dark:text-[#F5EFE3] truncate group-hover:text-[#9E4B68] dark:group-hover:text-[#E5A4BA]">
                             {member.name}
                           </span>
                           {member.verified && <ShieldCheck className="w-3.5 h-3.5 text-[#D98BA5] shrink-0" />}
                         </div>
-                        <span className="text-[11px] text-[#82796F] dark:text-[#A89F95] truncate">
+                        <span className="text-[11px] text-[#635B52] dark:text-[#A89F95] truncate">
                           {member.handle} · {member.department} ({member.level})
                         </span>
                       </div>
@@ -1471,7 +2079,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                             <button
                               type="button"
                               onClick={() => handleUpdateRole(member.userId, 'moderator')}
-                              className="p-1.5 rounded-lg text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] hover:bg-[#E8DDCC]/60 dark:hover:bg-[#23211C] transition-colors cursor-pointer"
+                              className="p-1.5 rounded-lg text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] hover:bg-[#E8DDCC]/60 dark:hover:bg-[#23211C] transition-colors cursor-pointer"
                               title="Promote to Moderator"
                             >
                               <Shield className="w-3.5 h-3.5" />
@@ -1481,7 +2089,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                             <button
                               type="button"
                               onClick={() => handleUpdateRole(member.userId, 'member')}
-                              className="p-1.5 rounded-lg text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] hover:bg-[#E8DDCC]/60 dark:hover:bg-[#23211C] transition-colors cursor-pointer"
+                              className="p-1.5 rounded-lg text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] hover:bg-[#E8DDCC]/60 dark:hover:bg-[#23211C] transition-colors cursor-pointer"
                               title="Demote to Member"
                             >
                               <UserCheck className="w-3.5 h-3.5" />
@@ -1500,7 +2108,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setPendingRemoveUserId(null)}
-                                className="px-2 py-1 rounded-lg border border-[#171613]/15 dark:border-[#F5EFE3]/15 text-[10px] text-[#82796F] dark:text-[#A89F95] cursor-pointer"
+                                className="px-2 py-1 rounded-lg border border-[#171613]/15 dark:border-[#F5EFE3]/15 text-[10px] text-[#635B52] dark:text-[#A89F95] cursor-pointer"
                               >
                                 Cancel
                               </button>
@@ -1509,7 +2117,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                             <button
                               type="button"
                               onClick={() => setPendingRemoveUserId(member.userId)}
-                              className="p-1.5 rounded-lg text-[#C4718E] hover:text-[#171613] dark:hover:text-[#F5EFE3] hover:bg-[#F6E2E6] dark:hover:bg-[#D98BA5]/20 transition-colors cursor-pointer"
+                              className="p-1.5 rounded-lg text-[#9E4B68] hover:text-[#171613] dark:hover:text-[#F5EFE3] hover:bg-[#F6E2E6] dark:hover:bg-[#D98BA5]/20 transition-colors cursor-pointer"
                               title="Remove from Guild"
                             >
                               <UserMinus className="w-3.5 h-3.5" />
@@ -1519,7 +2127,8 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                       )}
                     </div>
                   </div>
-                ))}
+                ))
+                )}
               </GlassCard>
             )}
 
@@ -1540,7 +2149,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                   />
 
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[11px] font-semibold uppercase tracking-wide text-[#82796F] dark:text-[#A89F95]">
+                    <label className="text-[11px] font-semibold uppercase tracking-wide text-[#635B52] dark:text-[#A89F95]">
                       Official Description
                     </label>
                     <textarea
@@ -1570,7 +2179,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                   </div>
 
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[11px] font-semibold uppercase tracking-wide text-[#82796F] dark:text-[#A89F95]">
+                    <label className="text-[11px] font-semibold uppercase tracking-wide text-[#635B52] dark:text-[#A89F95]">
                       Guild Charter & Conduct Rules
                     </label>
                     <textarea
@@ -1618,7 +2227,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                 <h1 className="font-serif text-2xl md:text-3xl font-bold tracking-tight text-[#171613] dark:text-[#F5EFE3]">
                   Communities
                 </h1>
-                <p className="text-xs md:text-sm text-[#82796F] dark:text-[#A89F95] mt-0.5">
+                <p className="text-xs md:text-sm text-[#635B52] dark:text-[#A89F95] mt-0.5">
                   Interest clubs, hostels, humor & lifestyle groups, and academic communities.
                 </p>
               </div>
@@ -1676,7 +2285,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                     className={`px-3.5 py-1.5 min-h-[36px] rounded-xl font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                       filter === cat.id
                         ? 'bg-[#171613] text-[#F5EFE3] dark:bg-[#F5EFE3] dark:text-[#171613] shadow-xs'
-                        : 'glass-subtle text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3]'
+                        : 'glass-subtle text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3]'
                     }`}
                   >
                     {cat.label}
@@ -1687,13 +2296,13 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
 
             {/* Frosted Search Input */}
             <div className="relative">
-              <Search className="w-4 h-4 text-[#82796F] dark:text-[#A89F95] absolute left-4 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-[#635B52] dark:text-[#A89F95] absolute left-4 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search faculty, school acronym (SEET, SOC), or hostel..."
-                className="w-full pl-11 pr-4 py-2.5 rounded-xl glass-input text-xs md:text-sm text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#82796F] dark:placeholder:text-[#A89F95]"
+                className="w-full pl-11 pr-4 py-2.5 rounded-xl glass-input text-xs md:text-sm text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#635B52] dark:placeholder:text-[#A89F95]"
               />
             </div>
 
@@ -1720,7 +2329,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                           <span className="font-mono font-bold text-xs text-[#171613] dark:text-[#F5EFE3] tracking-tight">
                             {c.acronym.slice(0, 4)}
                           </span>
-                          <span className="text-[9px] uppercase text-[#C4718E] dark:text-[#E5A4BA] font-semibold">
+                          <span className="text-[9px] uppercase text-[#9E4B68] dark:text-[#E5A4BA] font-semibold">
                             {c.category.slice(0, 4)}
                           </span>
                         </div>
@@ -1737,10 +2346,10 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] font-mono text-[#82796F] dark:text-[#A89F95] tabular-nums mt-0.5">
+                        <div className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] tabular-nums mt-0.5">
                           {c.memberCount.toLocaleString()} members · {c.location}
                         </div>
-                        <p className="text-[11px] text-[#82796F] dark:text-[#A89F95] truncate mt-0.5">
+                        <p className="text-[11px] text-[#635B52] dark:text-[#A89F95] truncate mt-0.5">
                           {c.description}
                         </p>
                       </div>
@@ -1760,7 +2369,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                     >
                       {c.isJoined ? (
                         <>
-                          <Check className="w-3 h-3 text-[#C4718E]" />
+                          <Check className="w-3 h-3 text-[#9E4B68]" />
                           <span>Joined</span>
                         </>
                       ) : (
@@ -1771,7 +2380,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                 ))}
               </div>
             ) : (
-              <GlassCard tone="subtle" padding="lg" className="text-center text-xs text-[#82796F] dark:text-[#A89F95]">
+              <GlassCard tone="subtle" padding="lg" className="text-center text-xs text-[#635B52] dark:text-[#A89F95]">
                 {directoryScope === 'mine'
                   ? 'You have not joined any campus communities matching this filter yet.'
                   : 'No campus communities match your search criteria.'}
@@ -1815,7 +2424,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
 
             <div className="grid grid-cols-2 gap-3">
               <div className="flex flex-col gap-1.5">
-                <label className="text-[11px] font-semibold tracking-wide text-[#82796F] dark:text-[#A89F95] uppercase">
+                <label className="text-[11px] font-semibold tracking-wide text-[#635B52] dark:text-[#A89F95] uppercase">
                   Category *
                 </label>
                 <select
@@ -1842,7 +2451,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <label className="text-[11px] font-semibold tracking-wide text-[#82796F] dark:text-[#A89F95] uppercase">
+              <label className="text-[11px] font-semibold tracking-wide text-[#635B52] dark:text-[#A89F95] uppercase">
                 Description *
               </label>
               <textarea
@@ -1850,7 +2459,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                 value={createForm.description}
                 onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
                 rows={2}
-                className="p-3 glass-input rounded-xl text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#82796F] dark:placeholder:text-[#A89F95] resize-none"
+                className="p-3 glass-input rounded-xl text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#635B52] dark:placeholder:text-[#A89F95] resize-none"
                 required
               />
             </div>
@@ -1902,7 +2511,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
           {selectedCommunity && (
             <form onSubmit={handleCreateAnnouncement} className="p-5 flex flex-col gap-3.5 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[#82796F] dark:text-[#A89F95] font-medium">Priority Level:</span>
+                <span className="text-[#635B52] dark:text-[#A89F95] font-medium">Priority Level:</span>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
@@ -1913,7 +2522,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                     className={`px-3 py-1.5 min-h-[34px] rounded-xl text-xs font-medium cursor-pointer transition-colors ${
                       announcementUrgency === 'normal'
                         ? 'bg-[#171613] text-[#F5EFE3] dark:bg-[#F5EFE3] dark:text-[#171613]'
-                        : 'glass-subtle text-[#82796F] dark:text-[#A89F95]'
+                        : 'glass-subtle text-[#635B52] dark:text-[#A89F95]'
                     }`}
                   >
                     Standard Notice
@@ -1936,7 +2545,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <label className="text-[11px] font-semibold uppercase tracking-wide text-[#82796F] dark:text-[#A89F95]">
+                <label className="text-[11px] font-semibold uppercase tracking-wide text-[#635B52] dark:text-[#A89F95]">
                   Announcement Message
                 </label>
                 <MentionInput
@@ -1947,7 +2556,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                   communityId={selectedCommunity.id}
                   placement="below"
                   rows={4}
-                  className="w-full p-3 glass-input rounded-xl text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#82796F] dark:placeholder:text-[#A89F95] resize-none font-serif leading-relaxed"
+                  className="w-full p-3 glass-input rounded-xl text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#635B52] dark:placeholder:text-[#A89F95] resize-none font-serif leading-relaxed"
                   autoFocus
                 />
               </div>
@@ -1956,10 +2565,10 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                 <div className="px-3 py-2 rounded-xl glass-subtle text-[11px] flex flex-col gap-1.5">
                   <div className="flex items-center justify-between text-[#171613] dark:text-[#F5EFE3]">
                     <span className="inline-flex items-center gap-1.5">
-                      <Loader2 className="w-3 h-3 animate-spin text-[#C4718E]" />
+                      <Loader2 className="w-3 h-3 animate-spin text-[#9E4B68]" />
                       <span>{announcementImageUpload.label}</span>
                     </span>
-                    <span className="font-mono tabular-nums text-[#82796F] dark:text-[#A89F95]">
+                    <span className="font-mono tabular-nums text-[#635B52] dark:text-[#A89F95]">
                       {announcementImageUpload.progress}%
                     </span>
                   </div>
@@ -2034,15 +2643,15 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                   }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl glass-subtle text-xs font-medium text-[#171613] dark:text-[#F5EFE3] cursor-pointer disabled:opacity-45"
                 >
-                  <Camera className="w-3.5 h-3.5 text-[#C4718E]" />
+                  <Camera className="w-3.5 h-3.5 text-[#9E4B68]" />
                   <span>Attach Photo ({announcementImages.length}/{MAX_ATTACHMENTS_POST})</span>
                 </button>
-                <span className="text-[10px] font-mono text-[#82796F] dark:text-[#A89F95]">
+                <span className="text-[10px] font-mono text-[#635B52] dark:text-[#A89F95]">
                   {IMAGE_UPLOAD_GUIDANCE}
                 </span>
               </div>
 
-              <div className="text-[11px] text-[#82796F] dark:text-[#A89F95] italic glass-subtle p-3 rounded-xl">
+              <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] italic glass-subtle p-3 rounded-xl">
                 Announcement will appear in the pinned announcements tab for all {selectedCommunity.memberCount} members.
               </div>
 

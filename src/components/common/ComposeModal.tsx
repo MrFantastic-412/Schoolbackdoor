@@ -310,7 +310,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
                 <span className="text-xs font-semibold text-[#171613] dark:text-[#F5EFE3]">
                   {isAnonymous ? 'Anonymous Member' : profile.name}
                 </span>
-                <span className="text-[11px] text-[#82796F] dark:text-[#A89F95]">
+                <span className="text-[11px] text-[#635B52] dark:text-[#A89F95]">
                   {isAnonymous ? 'Identity masked from peers' : `${profile.handle} · ${profile.department}`}
                 </span>
               </div>
@@ -318,14 +318,14 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
 
             {isAnnouncementMode ? (
               <div className="flex items-center gap-1.5 text-xs">
-                <span className="text-[11px] text-[#82796F] dark:text-[#A89F95] font-medium">Urgency:</span>
+                <span className="text-[11px] text-[#635B52] dark:text-[#A89F95] font-medium">Urgency:</span>
                 <button
                   type="button"
                   onClick={() => setAnnouncementUrgency('normal')}
                   className={`px-2.5 py-1.5 min-h-[34px] rounded-xl text-[11px] font-medium cursor-pointer transition-colors ${
                     announcementUrgency === 'normal'
                       ? 'bg-[#171613] text-[#F5EFE3] dark:bg-[#F5EFE3] dark:text-[#171613]'
-                      : 'glass-subtle text-[#82796F] dark:text-[#A89F95]'
+                      : 'glass-subtle text-[#635B52] dark:text-[#A89F95]'
                   }`}
                 >
                   Standard
@@ -379,10 +379,10 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
               }
               rows={3}
               maxLength={maxPostChars}
-              className="w-full p-3.5 glass-input rounded-2xl text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#82796F] dark:placeholder:text-[#A89F95] text-xs sm:text-sm resize-none leading-relaxed"
+              className="w-full p-3.5 glass-input rounded-2xl text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#635B52] dark:placeholder:text-[#A89F95] text-xs sm:text-sm resize-none leading-relaxed"
               autoFocus
             />
-            <div className="flex items-center justify-between text-[11px] text-[#82796F] dark:text-[#A89F95] mt-1">
+            <div className="flex items-center justify-between text-[11px] text-[#635B52] dark:text-[#A89F95] mt-1">
               <span>Type @username to tag someone</span>
               <span className="font-mono tabular-nums">
                 {content.length}/{maxPostChars}
@@ -395,10 +395,10 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
             <div className="p-3 rounded-2xl glass-subtle space-y-1.5">
               <div className="flex items-center justify-between text-[11px] text-[#171613] dark:text-[#F5EFE3]">
                 <span className="font-medium flex items-center gap-1.5">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#C4718E]" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#9E4B68]" />
                   Optimizing photo for campus network...
                 </span>
-                <span className="font-mono tabular-nums text-[#82796F] dark:text-[#A89F95]">{compressProgress}%</span>
+                <span className="font-mono tabular-nums text-[#635B52] dark:text-[#A89F95]">{compressProgress}%</span>
               </div>
               <div className="h-1.5 w-full rounded-sm bg-[#E8DDCC] dark:bg-[#2A2722] overflow-hidden">
                 <div
@@ -412,11 +412,11 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
           {/* Image Thumbnails Grid */}
           {attachedImages.length > 0 && (
             <div className="flex flex-col gap-2 p-3 glass-subtle rounded-2xl">
-              <div className="flex items-center justify-between text-[11px] text-[#82796F] dark:text-[#A89F95]">
+              <div className="flex items-center justify-between text-[11px] text-[#635B52] dark:text-[#A89F95]">
                 <span className="font-medium text-[#171613] dark:text-[#F5EFE3]">
                   Attached Photos ({attachedImages.length}/{MAX_ATTACHMENTS_POST})
                 </span>
-                <span className="text-[10px] text-[#C4718E] dark:text-[#E5A4BA] font-mono font-semibold">
+                <span className="text-[10px] text-[#9E4B68] dark:text-[#E5A4BA] font-mono font-semibold">
                   ✓ Compressed for campus network
                 </span>
               </div>
@@ -455,7 +455,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
               <button
                 type="button"
                 onClick={() => setImageError(null)}
-                className="text-[#171613] dark:text-[#F5EFE3] hover:text-[#C4718E] font-bold text-xs cursor-pointer px-1"
+                className="text-[#171613] dark:text-[#F5EFE3] hover:text-[#9E4B68] font-bold text-xs cursor-pointer px-1"
               >
                 ✕
               </button>
@@ -467,7 +467,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
             <div className="flex flex-col gap-2.5 p-3.5 glass-subtle rounded-2xl border border-[#D98BA5]/45">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-[#171613] dark:text-[#F5EFE3]">
-                  <BarChart3 className="w-3.5 h-3.5 text-[#C4718E]" />
+                  <BarChart3 className="w-3.5 h-3.5 text-[#9E4B68]" />
                   <span>Multi-choice Poll</span>
                 </div>
                 <button
@@ -478,7 +478,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
                     setPollAllowMultiple(false);
                     setPollError(null);
                   }}
-                  className="text-[11px] font-medium text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
+                  className="text-[11px] font-medium text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
                 >
                   Remove Poll
                 </button>
@@ -493,14 +493,14 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
                       onChange={(e) => handlePollOptionChange(idx, e.target.value)}
                       placeholder={`Choice ${idx + 1}${idx < 2 ? ' (required)' : ' (optional)'}`}
                       maxLength={80}
-                      className="flex-1 min-h-[42px] glass-input rounded-xl px-3 py-2 text-xs text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#82796F] dark:placeholder:text-[#A89F95]"
+                      className="flex-1 min-h-[42px] glass-input rounded-xl px-3 py-2 text-xs text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#635B52] dark:placeholder:text-[#A89F95]"
                     />
                     {pollOptions.length > 2 && (
                       <button
                         type="button"
                         onClick={() => handleRemovePollOption(idx)}
                         aria-label={`Remove choice ${idx + 1}`}
-                        className="w-10 h-10 rounded-xl glass-subtle text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] flex items-center justify-center shrink-0 cursor-pointer"
+                        className="w-10 h-10 rounded-xl glass-subtle text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] flex items-center justify-center shrink-0 cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -514,13 +514,13 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
                   <button
                     type="button"
                     onClick={handleAddPollOption}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#C4718E] dark:text-[#E5A4BA] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer py-1"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#9E4B68] dark:text-[#E5A4BA] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer py-1"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Add Choice ({pollOptions.length}/6)</span>
                   </button>
                 ) : (
-                  <span className="text-[11px] text-[#82796F] dark:text-[#A89F95]">Maximum 6 choices reached</span>
+                  <span className="text-[11px] text-[#635B52] dark:text-[#A89F95]">Maximum 6 choices reached</span>
                 )}
 
                 <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#171613] dark:text-[#F5EFE3] cursor-pointer select-none">
@@ -544,7 +544,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
 
           {/* Focus Channel Selector */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-[#82796F] dark:text-[#A89F95]">Select Focus Channel:</label>
+            <label className="text-xs font-medium text-[#635B52] dark:text-[#A89F95]">Select Focus Channel:</label>
             <div className="flex flex-wrap gap-1.5">
               {tagOptions.map((opt) => (
                 <button
@@ -557,7 +557,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
                   className={`text-xs px-3 py-1.5 min-h-[34px] rounded-xl transition-colors cursor-pointer ${
                     tag === opt
                       ? 'bg-[#D98BA5] text-[#171613] font-semibold'
-                      : 'glass-subtle text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3]'
+                      : 'glass-subtle text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3]'
                   }`}
                 >
                   {opt}
@@ -595,7 +595,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
                   {isCompressingImages ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
-                    <Camera className="w-3.5 h-3.5 text-[#C4718E]" />
+                    <Camera className="w-3.5 h-3.5 text-[#9E4B68]" />
                   )}
                   <span>
                     {isCompressingImages
@@ -616,7 +616,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
                       : 'glass-subtle text-[#171613] dark:text-[#F5EFE3] hover:bg-[#F6E2E6]/60 dark:hover:bg-[#D98BA5]/15'
                   }`}
                 >
-                  <BarChart3 className="w-3.5 h-3.5 text-[#C4718E]" />
+                  <BarChart3 className="w-3.5 h-3.5 text-[#9E4B68]" />
                   <span>{isPollOpen ? 'Poll Active' : 'Poll'}</span>
                 </button>
 
@@ -633,20 +633,20 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
                         : 'glass-subtle text-[#171613] dark:text-[#F5EFE3] hover:bg-[#F6E2E6]/60 dark:hover:bg-[#D98BA5]/15'
                     }`}
                   >
-                    <MapPin className="w-3.5 h-3.5 text-[#C4718E]" />
+                    <MapPin className="w-3.5 h-3.5 text-[#9E4B68]" />
                     <span>{attachedLocation ? 'Change Spot' : 'Pin Campus Spot'}</span>
                   </button>
                 )}
               </div>
 
-              <span className="text-[10px] text-[#82796F] dark:text-[#A89F95] font-mono">
+              <span className="text-[10px] text-[#635B52] dark:text-[#A89F95] font-mono">
                 Max {maxImagesLimit} photos · {IMAGE_UPLOAD_GUIDANCE}
               </span>
             </div>
 
             {landmarksAllowed && savedLocations.length > 0 && (
               <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
-                <span className="text-[10px] font-mono uppercase tracking-wider text-[#82796F] dark:text-[#A89F95] shrink-0">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-[#635B52] dark:text-[#A89F95] shrink-0">
                   Saved:
                 </span>
                 {savedLocations.slice(0, 6).map((item) => {
@@ -685,7 +685,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
                       {item.isPinned ? (
                         <Pin className="w-3 h-3 fill-current text-[#D98BA5]" />
                       ) : (
-                        <Bookmark className="w-3 h-3 text-[#C4718E]" />
+                        <Bookmark className="w-3 h-3 text-[#9E4B68]" />
                       )}
                       <span className="max-w-[140px] truncate">{item.displayName}</span>
                     </button>
@@ -704,7 +704,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
                     <span className="font-semibold text-[#171613] dark:text-[#F5EFE3] truncate">
                       {attachedLocation.name}
                     </span>
-                    <span className="text-[10px] text-[#82796F] dark:text-[#A89F95] font-mono truncate">
+                    <span className="text-[10px] text-[#635B52] dark:text-[#A89F95] font-mono truncate">
                       {attachedLocation.coordinates[0].toFixed(4)}° N, {attachedLocation.coordinates[1].toFixed(4)}° E
                     </span>
                   </div>
@@ -715,7 +715,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
                     triggerHaptic('close');
                     setAttachedLocation(null);
                   }}
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
                   title="Remove location"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -751,7 +751,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
           </div>
 
           {needsTermsAcceptance && (
-            <div className="p-3 rounded-xl bg-[#F6E2E6]/85 dark:bg-[#4A2532]/70 border border-[#C4718E]/60 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="p-3 rounded-xl bg-[#F6E2E6]/85 dark:bg-[#4A2532]/70 border border-[#9E4B68]/60 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="text-[#171613] dark:text-[#F5EFE3] leading-relaxed">
                 Please accept our{' '}
                 <a href="/terms" target="_blank" rel="noopener noreferrer" className="font-semibold underline">
@@ -784,14 +784,14 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
           )}
 
           {submitError && (
-            <div className="p-2.5 rounded-xl bg-[#F6E2E6] dark:bg-[#D98BA5]/20 border border-[#C4718E] text-[#171613] dark:text-[#F5EFE3] text-xs font-medium">
+            <div className="p-2.5 rounded-xl bg-[#F6E2E6] dark:bg-[#D98BA5]/20 border border-[#9E4B68] text-[#171613] dark:text-[#F5EFE3] text-xs font-medium">
               {submitError}
             </div>
           )}
 
           {/* Footer Actions */}
           <div className="flex items-center justify-between pt-3 border-t border-[#171613]/10 dark:border-[#F5EFE3]/10 shrink-0 gap-2 flex-wrap">
-            <span className="text-[11px] text-[#82796F] dark:text-[#A89F95]">Expires automatically after 72 hours</span>
+            <span className="text-[11px] text-[#635B52] dark:text-[#A89F95]">Expires automatically after 72 hours</span>
             <div className="flex items-center gap-2 ml-auto">
               <GlassButton variant="ghost" size="sm" onClick={onClose} disabled={isSubmitting}>
                 Cancel

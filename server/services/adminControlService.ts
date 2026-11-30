@@ -487,6 +487,7 @@ export const adminControlService = {
       LEFT JOIN (
         SELECT author_id, COUNT(*) as posts_count
         FROM posts
+        WHERE deleted_at IS NULL
         GROUP BY author_id
       ) pc ON pc.author_id = u.id
       ${where}
@@ -623,7 +624,8 @@ export const adminControlService = {
              p.created_at, pr.name as author_name, pr.handle as author_handle
       FROM posts p
       JOIN user_profiles pr ON pr.user_id = p.author_id
-      WHERE p.created_at >= datetime('now', '-72 hours')
+      WHERE p.deleted_at IS NULL
+        AND p.created_at >= datetime('now', '-72 hours')
       ${q ? "AND (LOWER(p.content) LIKE ? ESCAPE '\\' OR LOWER(pr.name) LIKE ? ESCAPE '\\' OR LOWER(pr.handle) LIKE ? ESCAPE '\\')" : ''}
       ORDER BY p.is_pinned DESC, COALESCE(p.is_featured, 0) DESC, p.created_at DESC
       LIMIT 80
@@ -634,7 +636,8 @@ export const adminControlService = {
              pr.name as author_name, pr.handle as author_handle
       FROM comments c
       JOIN user_profiles pr ON pr.user_id = c.author_id
-      WHERE c.created_at >= datetime('now', '-72 hours')
+      WHERE c.deleted_at IS NULL
+        AND c.created_at >= datetime('now', '-72 hours')
       ${q ? "AND (LOWER(c.content) LIKE ? ESCAPE '\\' OR LOWER(pr.handle) LIKE ? ESCAPE '\\')" : ''}
       ORDER BY c.created_at DESC
       LIMIT 60
@@ -875,7 +878,8 @@ export const adminControlService = {
       LEFT JOIN (
         SELECT chat_id, COUNT(*) as active_messages_count
         FROM messages
-        WHERE created_at >= datetime('now', '-72 hours')
+        WHERE deleted_at IS NULL
+          AND created_at >= datetime('now', '-72 hours')
         GROUP BY chat_id
       ) m_agg ON m_agg.chat_id = c.id
       LEFT JOIN (
@@ -917,7 +921,7 @@ export const adminControlService = {
       SELECT m.id, m.sender_id, m.text, m.created_at, pr.name as sender_name, pr.handle as sender_handle
       FROM messages m
       LEFT JOIN user_profiles pr ON pr.user_id = m.sender_id
-      WHERE m.chat_id = ? AND m.created_at >= datetime('now', '-72 hours')
+      WHERE m.chat_id = ? AND m.deleted_at IS NULL AND m.created_at >= datetime('now', '-72 hours')
       ORDER BY m.created_at DESC
       LIMIT 40
     `).all(chatId) as any[];
@@ -1038,7 +1042,7 @@ export const adminControlService = {
       LEFT JOIN (
         SELECT community_id, COUNT(*) as posts_count
         FROM posts
-        WHERE community_id IS NOT NULL
+        WHERE community_id IS NOT NULL AND deleted_at IS NULL
         GROUP BY community_id
       ) p_agg ON p_agg.community_id = c.id
       ${whereClause}

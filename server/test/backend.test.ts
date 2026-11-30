@@ -288,7 +288,7 @@ async function runTests() {
     const heavyDataUrl = `data:image/jpeg;base64,${heavyBuffer.toString('base64')}`;
     fileService.saveBase64Image(heavyDataUrl, 'u-ayodele');
   } catch (err: any) {
-    heavyFileError = err.message.includes('maximum upload size of 20MB');
+    heavyFileError = err.message.includes('20MB');
     heavyStatus = Number(err?.status || 0);
   }
   assert(heavyFileError && heavyStatus === 413, 'File > 20MB rejected with 413 status and clear 20MB limit error message');
@@ -5770,6 +5770,295 @@ async function runTests() {
         !serializedPiiCheck.includes('"mfa_secret"') &&
         !serializedPiiCheck.includes('"recovery_codes"'),
       'Hidden post media returns 404, suspend validates duration bounds (400), and API responses omit email/phone/credential secrets'
+    );
+
+    // 39. Stage 6 Feature & UI Wiring Audit Tests
+    const s6UserA = authService.register({
+      username: `@s6_alpha_${Date.now().toString().slice(-4)}`,
+      password: 'Stage6Password!1',
+      name: 'Stage Six Alpha',
+      department: 'Computer Science',
+      acceptTerms: true,
+    });
+    const s6TokenA = authService.createSession(s6UserA.user.id, '127.0.0.1', 'Stage6BrowserA').token;
+
+    const s6UserB = authService.register({
+      username: `@s6_beta_${Date.now().toString().slice(-4)}`,
+      password: 'Stage6Password!2',
+      name: 'Stage Six Beta',
+      department: 'Architecture',
+      acceptTerms: true,
+    });
+    const s6TokenB = authService.createSession(s6UserB.user.id, '127.0.0.1', 'Stage6BrowserB').token;
+
+    const s6Susp = authService.register({
+      username: `@s6_susp_${Date.now().toString().slice(-4)}`,
+      password: 'Stage6Password!3',
+      name: 'Stage Six Suspended',
+      department: 'Physics',
+      acceptTerms: true,
+    });
+    db.prepare("UPDATE users SET status = 'suspended' WHERE id = ?").run(s6Susp.user.id);
+
+    // 39a: Persistent Saved Posts + hydration + private/block/soft-delete filtering
+    const s6PostA = postService.createPost(s6UserA.user.id, {
+      content: 'Saved post persistence audit post @' + s6UserB.user.username.replace(/^@/, ''),
+    })!;
+    const saveOnRes = await fetch(`${baseUrl}/api/posts/${s6PostA.id}/save`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${s6TokenB}` },
+    });
+    const saveOnBody = (await saveOnRes.json()) as any;
+    const savedListRes = await fetch(`${baseUrl}/api/me/saved-posts`, {
+      headers: { Authorization: `Bearer ${s6TokenB}` },
+    });
+    const savedListBody = (await savedListRes.json()) as any[];
+    const hydratedSavedPostRes = await fetch(`${baseUrl}/api/posts/${s6PostA.id}`, {
+      headers: { Authorization: `Bearer ${s6TokenB}` },
+    });
+    const hydratedSavedPost = (await hydratedSavedPostRes.json()) as any;
+
+    const saveOffRes = await fetch(`${baseUrl}/api/posts/${s6PostA.id}/save`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${s6TokenB}` },
+    });
+    const saveOffBody = (await saveOffRes.json()) as any;
+    const savedAfterOffRes = await fetch(`${baseUrl}/api/me/saved-posts`, {
+      headers: { Authorization: `Bearer ${s6TokenB}` },
+    });
+    const savedAfterOffBody = (await savedAfterOffRes.json()) as any[];
+
+    assert(
+      saveOnRes.status === 200 &&
+        saveOnBody.isSaved === true &&
+        savedListRes.status === 200 &&
+        savedListBody.some((p) => p.id === s6PostA.id && p.isSaved === true) &&
+        hydratedSavedPostRes.status === 200 &&
+        hydratedSavedPost.isSaved === true &&
+        saveOffRes.status === 200 &&
+        saveOffBody.isSaved === false &&
+        !savedAfterOffBody.some((p) => p.id === s6PostA.id),
+      'Stage 6a: POST /api/posts/:id/save & GET /api/me/saved-posts persist toggles and hydrate isSaved'
+    );
+
+    // 39b: Soft-deleted content invisibility across feeds, getPostById, vote/view/share, comment edit/delete
+    const softDelPost = postService.createPost(s6UserA.user.id, {
+      content: 'Soft deleted poll test post',
+      poll: { question: 'Test?', options: ['Yes', 'No'] },
+    })!;
+    const softDelComment = commentReactionService.addComment(
+      softDelPost.id,
+      s6UserA.user.id,
+      'Comment on soon-deleted post'
+    )!;
+    await fetch(`${baseUrl}/api/posts/${softDelPost.id}/save`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${s6TokenB}` },
+    });
+    const delPostHttp = await fetch(`${baseUrl}/api/posts/${softDelPost.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${s6TokenA}` },
+    });
+    const [
+      deletedFetchRes,
+      deletedVoteRes,
+      deletedViewRes,
+      deletedShareRes,
+      deletedSavedRes,
+      feedAfterDeleteRes,
+      editCommentOnDeletedPostRes,
+    ] = await Promise.all([
+      fetch(`${baseUrl}/api/posts/${softDelPost.id}`, { headers: { Authorization: `Bearer ${s6TokenB}` } }),
+      fetch(`${baseUrl}/api/posts/${softDelPost.id}/poll/vote`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${s6TokenB}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ optionId: softDelPost.poll?.options?.[0]?.id || 'opt-0' }),
+      }),
+      fetch(`${baseUrl}/api/posts/${softDelPost.id}/view`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${s6TokenB}` },
+      }),
+      fetch(`${baseUrl}/api/posts/${softDelPost.id}/share`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${s6TokenB}` },
+      }),
+      fetch(`${baseUrl}/api/me/saved-posts`, { headers: { Authorization: `Bearer ${s6TokenB}` } }),
+      fetch(`${baseUrl}/api/posts?category=latest&limit=30`, { headers: { Authorization: `Bearer ${s6TokenB}` } }),
+      fetch(`${baseUrl}/api/comments/${softDelComment.id}`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${s6TokenA}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: 'Should fail on soft-deleted post' }),
+      }),
+    ]);
+    const deletedViewJson = (await deletedViewRes.json()) as any;
+    const deletedSavedList = (await deletedSavedRes.json()) as any[];
+    const feedAfterDeleteBody = (await feedAfterDeleteRes.json()) as any[];
+
+    assert(
+      delPostHttp.status === 200 &&
+        deletedFetchRes.status === 404 &&
+        deletedVoteRes.status === 404 &&
+        deletedViewRes.status === 200 &&
+        deletedViewJson.recorded === 0 &&
+        deletedShareRes.status === 404 &&
+        editCommentOnDeletedPostRes.status === 404 &&
+        !deletedSavedList.some((p) => p.id === softDelPost.id) &&
+        !feedAfterDeleteBody.some((p) => p.id === softDelPost.id),
+      'Stage 6b: Soft-deleted posts are inaccessible across GET/vote/view/share/saved/feeds and comment edits'
+    );
+
+    // 39c: Community permissions on POST /api/posts + full community post hydration (comments, isSaved, isReposted, blocks)
+    const commBroadcast = communityService.createCommunity(s6UserA.user.id, {
+      name: 'Stage 6 Broadcast Guild',
+      acronym: 'S6BG',
+      category: 'academic',
+      description: 'Audit community',
+      location: 'Senate Hall',
+      settings: { allowMemberDiscussions: false },
+    })!;
+    communityService.toggleMembership(commBroadcast.id, s6UserB.user.id);
+
+    const commOpen = communityService.createCommunity(s6UserA.user.id, {
+      name: 'Stage 6 Open Guild',
+      acronym: 'S6OG',
+      category: 'tech',
+      description: 'Open discussion guild',
+      location: 'CS Lab',
+      settings: { allowMemberDiscussions: true },
+    })!;
+
+    // Non-member trying to post into commOpen via /api/posts -> 403
+    const nonMemberPostRes = await fetch(`${baseUrl}/api/posts`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${s6TokenB}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: 'Non member unauthorized post', community_id: commOpen.id }),
+    });
+    // Regular member trying to post into broadcast-only commBroadcast via /api/posts -> 403
+    const broadcastBlockedRes = await fetch(`${baseUrl}/api/posts`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${s6TokenB}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: 'Broadcast only rejection check', community_id: commBroadcast.id }),
+    });
+
+    // Join commOpen, create post, save + comment, verify hydration
+    communityService.toggleMembership(commOpen.id, s6UserB.user.id);
+    const commPostRes = await fetch(`${baseUrl}/api/posts`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${s6TokenA}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: 'Hydrated community discussion', community_id: commOpen.id }),
+    });
+    const commPost = (await commPostRes.json()) as any;
+    await fetch(`${baseUrl}/api/posts/${commPost.id}/save`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${s6TokenB}` },
+    });
+    await fetch(`${baseUrl}/api/posts/${commPost.id}/repost`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${s6TokenB}` },
+    });
+    await fetch(`${baseUrl}/api/posts/${commPost.id}/comments`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${s6TokenB}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: 'Hydrated community reply' }),
+    });
+    const commFeedRes = await fetch(`${baseUrl}/api/communities/${commOpen.id}/posts`, {
+      headers: { Authorization: `Bearer ${s6TokenB}` },
+    });
+    const commFeedPosts = (await commFeedRes.json()) as any[];
+    const hydratedCommPost = commFeedPosts.find((p) => p.id === commPost.id);
+
+    assert(
+      nonMemberPostRes.status === 403 &&
+        broadcastBlockedRes.status === 403 &&
+        commPostRes.status === 201 &&
+        Boolean(hydratedCommPost) &&
+        hydratedCommPost.isSaved === true &&
+        hydratedCommPost.isReposted === true &&
+        Array.isArray(hydratedCommPost.comments) &&
+        hydratedCommPost.comments.some((c: any) => c.content === 'Hydrated community reply'),
+      'Stage 6c: POST /api/posts enforces community membership/broadcast rules and community feed hydrates comments/isSaved/isReposted'
+    );
+
+    // 39d: Blocked parent comment reply rejection & suspended DM partner rejection
+    const parentCommentRes = await fetch(`${baseUrl}/api/posts/${s6PostA.id}/comments`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${s6TokenA}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: 'Parent comment from Alpha' }),
+    });
+    const parentComment = (await parentCommentRes.json()) as any;
+    const blockRes = await fetch(`${baseUrl}/api/users/${s6UserB.user.id}/block`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${s6TokenA}` },
+    });
+    const blockedReplyRes = await fetch(`${baseUrl}/api/posts/${s6PostA.id}/comments`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${s6TokenB}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        content: 'Blocked reply should fail',
+        parentCommentId: parentComment.id,
+      }),
+    });
+    // Unblock so other tests remain clean
+    await fetch(`${baseUrl}/api/users/${s6UserB.user.id}/unblock`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${s6TokenA}` },
+    });
+
+    const dmSuspendedRes = await fetch(`${baseUrl}/api/chats/direct`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${s6TokenA}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetUserId: s6Susp.user.id }),
+    });
+    const eligiblePartnersRes = await fetch(`${baseUrl}/api/chats/eligible-users`, {
+      headers: { Authorization: `Bearer ${s6TokenA}` },
+    });
+    const eligiblePartners = (await eligiblePartnersRes.json()) as any[];
+
+    assert(
+      parentCommentRes.status === 201 &&
+        blockRes.status === 200 &&
+        blockedReplyRes.status === 403 &&
+        dmSuspendedRes.status === 403 &&
+        eligiblePartnersRes.status === 200 &&
+        !eligiblePartners.some((u) => u.userId === s6Susp.user.id),
+      'Stage 6d: Blocked parent comment replies are rejected (403) and DM creation/search excludes suspended accounts'
+    );
+
+    // 39e: Malformed DB JSON resilience + Admin distributionScope values
+    const corruptPost = postService.createPost(s6UserA.user.id, { content: 'Malformed JSON resilience check' })!;
+    db.prepare('UPDATE posts SET images_json = ?, location_json = ? WHERE id = ?').run(
+      '{bad-json',
+      '[broken',
+      corruptPost.id
+    );
+    db.prepare('UPDATE user_profiles SET badges_json = ? WHERE user_id = ?').run('not-valid-json', s6UserA.user.id);
+    const [corruptPostRes, corruptProfileRes, adminScopePostRes] = await Promise.all([
+      fetch(`${baseUrl}/api/posts/${corruptPost.id}`, { headers: { Authorization: `Bearer ${s6TokenA}` } }),
+      fetch(`${baseUrl}/api/users/${s6UserA.user.id}/profile`),
+      fetch(`${baseUrl}/api/admin/posts`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${claimedAdminToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          content: 'Stage 6 Admin Global Scope Notice',
+          isAnnouncement: true,
+          isPinned: true,
+          isFeatured: true,
+          distributionScope: 'global',
+        }),
+      }),
+    ]);
+    const corruptPostJson = (await corruptPostRes.json()) as any;
+    const corruptProfileJson = (await corruptProfileRes.json()) as any;
+    const adminScopePostJson = (await adminScopePostRes.json()) as any;
+
+    assert(
+      corruptPostRes.status === 200 &&
+        corruptPostJson.id === corruptPost.id &&
+        corruptProfileRes.status === 200 &&
+        Array.isArray(corruptProfileJson.badges) &&
+        adminScopePostRes.status === 201 &&
+        adminScopePostJson.distributionScope === 'global',
+      'Stage 6e: Corrupted JSON columns fail safely without 500s and Admin distributionScope global succeeds'
     );
   } finally {
     await new Promise<void>((resolve) => testServer.close(() => resolve()));

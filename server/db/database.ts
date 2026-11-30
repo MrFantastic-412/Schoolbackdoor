@@ -37,6 +37,9 @@ export const DB_FILE = process.env.SCHOOLBACKDOOR_DB_PATH
   ? path.resolve(process.env.SCHOOLBACKDOOR_DB_PATH)
   : path.join(DEFAULT_DB_DIR, 'schoolbackdoor.db');
 export const DB_DIR = path.dirname(DB_FILE);
+export function getDataRootDir(): string {
+  return DB_DIR;
+}
 export const BACKUP_DIR = process.env.SCHOOLBACKDOOR_BACKUP_DIR
   ? path.resolve(process.env.SCHOOLBACKDOOR_BACKUP_DIR)
   : path.join(DB_DIR, 'backups');
@@ -897,6 +900,16 @@ export function initDatabase() {
         FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE SET NULL
       );
 
+      CREATE TABLE IF NOT EXISTS saved_posts (
+        id TEXT PRIMARY KEY,
+        post_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+        UNIQUE(post_id, user_id)
+      );
+
       CREATE TABLE IF NOT EXISTS job_locks (
         job_name TEXT PRIMARY KEY,
         locked_by TEXT NOT NULL,
@@ -928,6 +941,8 @@ export function initDatabase() {
       'CREATE INDEX IF NOT EXISTS idx_reposts_post ON post_reposts(post_id);',
       'CREATE INDEX IF NOT EXISTS idx_reposts_post_created ON post_reposts(post_id, created_at DESC);',
       'CREATE INDEX IF NOT EXISTS idx_reposts_user ON post_reposts(user_id);',
+      'CREATE INDEX IF NOT EXISTS idx_saved_posts_user_created ON saved_posts(user_id, created_at DESC);',
+      'CREATE INDEX IF NOT EXISTS idx_saved_posts_post ON saved_posts(post_id);',
       'CREATE INDEX IF NOT EXISTS idx_post_views_post_created ON post_views(post_id, created_at DESC);',
       'CREATE INDEX IF NOT EXISTS idx_post_views_viewer ON post_views(viewer_key, created_at DESC);',
       'CREATE INDEX IF NOT EXISTS idx_post_shares_post_created ON post_shares(post_id, created_at DESC);',

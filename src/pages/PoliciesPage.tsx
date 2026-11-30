@@ -92,14 +92,14 @@ export const PoliciesPage: React.FC<PoliciesPageProps> = ({
       <div className="border-b border-[#171613]/10 dark:border-[#F5EFE3]/10 pb-6 mb-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-xs font-mono text-[#82796F] dark:text-[#A89F95] uppercase tracking-wider mb-1">
-              <Shield className="w-3.5 h-3.5 text-[#C4718E]" />
+            <div className="flex items-center gap-2 text-xs font-mono text-[#635B52] dark:text-[#A89F95] uppercase tracking-wider mb-1">
+              <Shield className="w-3.5 h-3.5 text-[#9E4B68]" />
               <span>Independent Student Social Network · Governance & Policies</span>
             </div>
             <h1 className="font-serif text-2xl md:text-3xl font-bold text-[#171613] dark:text-[#F5EFE3] tracking-tight">
               Schoolbackdoor Policies & Community Guidelines
             </h1>
-            <p className="text-xs md:text-sm text-[#82796F] dark:text-[#A89F95] font-sans mt-1">
+            <p className="text-xs md:text-sm text-[#635B52] dark:text-[#A89F95] font-sans mt-1">
               Independent student social platform — NOT owned, operated, endorsed, or officially affiliated with any university administration.
             </p>
           </div>
@@ -119,7 +119,7 @@ export const PoliciesPage: React.FC<PoliciesPageProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
         {/* Navigation Sidebar */}
         <div className="md:col-span-4 space-y-1.5">
-          <p className="text-[11px] font-mono text-[#82796F] dark:text-[#A89F95] uppercase tracking-wider px-2 pb-1">
+          <p className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase tracking-wider px-2 pb-1">
             Policy Directory
           </p>
           {sections.map((s) => {
@@ -151,7 +151,7 @@ export const PoliciesPage: React.FC<PoliciesPageProps> = ({
                   <div className="text-xs font-semibold truncate">{s.title}</div>
                   <div
                     className={`text-[11px] truncate mt-0.5 ${
-                      isActive ? 'text-[#F5EFE3]/75 dark:text-[#171613]/75' : 'text-[#82796F] dark:text-[#A89F95]'
+                      isActive ? 'text-[#F5EFE3]/75 dark:text-[#171613]/75' : 'text-[#635B52] dark:text-[#A89F95]'
                     }`}
                   >
                     {s.subtitle}
@@ -163,7 +163,7 @@ export const PoliciesPage: React.FC<PoliciesPageProps> = ({
 
           <GlassCard tone="pink" padding="sm" className="mt-4 text-xs">
             <div className="font-semibold flex items-center gap-1.5 mb-1 text-[#171613] dark:text-[#F5EFE3]">
-              <Scale className="w-3.5 h-3.5 text-[#C4718E]" />
+              <Scale className="w-3.5 h-3.5 text-[#9E4B68]" />
               <span>Independent Platform Notice</span>
             </div>
             <p className="text-[11px] text-[#171613]/80 dark:text-[#F5EFE3]/80 leading-relaxed">
@@ -177,13 +177,13 @@ export const PoliciesPage: React.FC<PoliciesPageProps> = ({
           {activeSection === 'privacy' && (
             <div className="space-y-6">
               <div>
-                <span className="text-[11px] font-mono text-[#82796F] dark:text-[#A89F95] uppercase tracking-wider">
+                <span className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase tracking-wider">
                   Doc Ref: SB-POL-01 · Rev: 2026.11
                 </span>
                 <h2 className="font-serif text-xl md:text-2xl font-bold text-[#171613] dark:text-[#F5EFE3] mt-1">
                   Privacy & Protection of Personal Information
                 </h2>
-                <p className="text-xs text-[#82796F] dark:text-[#A89F95] mt-0.5">
+                <p className="text-xs text-[#635B52] dark:text-[#A89F95] mt-0.5">
                   Nigeria Data Protection Act (NDPA) 2023 · Applied across all Schoolbackdoor services
                 </p>
               </div>
@@ -214,7 +214,7 @@ export const PoliciesPage: React.FC<PoliciesPageProps> = ({
                       <strong className="text-[#171613] dark:text-[#F5EFE3]">Social Content:</strong> Posts, replies, reposts, photo uploads, community memberships, and private messages.
                     </li>
                   </ul>
-                  <p className="mt-1.5 text-xs text-[#82796F] dark:text-[#A89F95]">
+                  <p className="mt-1.5 text-xs text-[#635B52] dark:text-[#A89F95]">
                     We never store plaintext passwords, never sell personal data to advertisers, and never collect email addresses, phone numbers, or messaging handles for sign-in.
                   </p>
                 </div>
@@ -248,13 +248,13 @@ export const PoliciesPage: React.FC<PoliciesPageProps> = ({
           {activeSection === 'terms' && (
             <div className="space-y-6">
               <div>
-                <span className="text-[11px] font-mono text-[#82796F] dark:text-[#A89F95] uppercase tracking-wider">
+                <span className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase tracking-wider">
                   Doc Ref: SB-POL-02 · Rev: 2026.11
                 </span>
                 <h2 className="font-serif text-xl md:text-2xl font-bold text-[#171613] dark:text-[#F5EFE3] mt-1">
                   Terms, User-Generated Content & Platform Limitations
                 </h2>
-                <p className="text-xs text-[#82796F] dark:text-[#A89F95] mt-0.5">
+                <p className="text-xs text-[#635B52] dark:text-[#A89F95] mt-0.5">
                   Account registration, content ownership, copyright, and service disclaimers
                 </p>
               </div>
@@ -313,13 +313,13 @@ export const PoliciesPage: React.FC<PoliciesPageProps> = ({
           {activeSection === 'guidelines' && (
             <div className="space-y-6">
               <div>
-                <span className="text-[11px] font-mono text-[#82796F] dark:text-[#A89F95] uppercase tracking-wider">
+                <span className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase tracking-wider">
                   Doc Ref: SB-POL-03 · Rev: 2026.11
                 </span>
                 <h2 className="font-serif text-xl md:text-2xl font-bold text-[#171613] dark:text-[#F5EFE3] mt-1">
                   Community Guidelines & Prohibited Content
                 </h2>
-                <p className="text-xs text-[#82796F] dark:text-[#A89F95] mt-0.5">
+                <p className="text-xs text-[#635B52] dark:text-[#A89F95] mt-0.5">
                   Keeping conversations vibrant, expressive, and safe for everyone
                 </p>
               </div>
@@ -327,14 +327,14 @@ export const PoliciesPage: React.FC<PoliciesPageProps> = ({
               <div className="space-y-4 text-xs md:text-sm text-[#171613]/85 dark:text-[#F5EFE3]/85 leading-relaxed">
                 <div className="p-4 rounded-2xl glass-subtle text-xs">
                   <strong className="text-[#171613] dark:text-[#F5EFE3] block mb-1">Welcome on Schoolbackdoor:</strong>
-                  <p className="text-[#82796F] dark:text-[#A89F95]">
+                  <p className="text-[#635B52] dark:text-[#A89F95]">
                     Everyday stories, memes, banter, campus gist, debates, music/tech interests, photography, study help, hostel life, and honest opinions — all in one free student social feed.
                   </p>
                 </div>
 
                 <div className="p-4 rounded-2xl border border-[#D98BA5] bg-[#F6E2E6]/70 dark:bg-[#D98BA5]/15 text-[#171613] dark:text-[#F5EFE3]">
                   <div className="font-bold flex items-center gap-1.5 mb-2 text-xs">
-                    <AlertTriangle className="w-4 h-4 text-[#C4718E]" />
+                    <AlertTriangle className="w-4 h-4 text-[#9E4B68]" />
                     <span>Strictly Prohibited Conduct:</span>
                   </div>
                   <ul className="list-disc pl-5 space-y-1.5 text-xs">
@@ -362,13 +362,13 @@ export const PoliciesPage: React.FC<PoliciesPageProps> = ({
           {activeSection === 'retention' && (
             <div className="space-y-6">
               <div>
-                <span className="text-[11px] font-mono text-[#82796F] dark:text-[#A89F95] uppercase tracking-wider">
+                <span className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase tracking-wider">
                   Doc Ref: SB-POL-04 · Rev: 2026.11
                 </span>
                 <h2 className="font-serif text-xl md:text-2xl font-bold text-[#171613] dark:text-[#F5EFE3] mt-1">
                   Data Collection, Storage, Expiry & Deletion
                 </h2>
-                <p className="text-xs text-[#82796F] dark:text-[#A89F95] mt-0.5">
+                <p className="text-xs text-[#635B52] dark:text-[#A89F95] mt-0.5">
                   Transparent technical data lifecycle from creation through permanent erasure
                 </p>
               </div>
@@ -391,7 +391,7 @@ export const PoliciesPage: React.FC<PoliciesPageProps> = ({
                     To keep feeds fresh and protect conversational privacy, direct chat messages and standard unpinned posts automatically expire after <strong>72 hours</strong>.
                   </p>
                   <div className="p-3.5 mt-2 rounded-xl glass-subtle flex items-start gap-2.5 text-xs">
-                    <Clock className="w-4 h-4 text-[#C4718E] shrink-0 mt-0.5" />
+                    <Clock className="w-4 h-4 text-[#9E4B68] shrink-0 mt-0.5" />
                     <div>
                       <strong className="text-[#171613] dark:text-[#F5EFE3]">Automated Purge Worker:</strong> An hourly background worker permanently removes expired messages, expired unpinned posts, and unreferenced uploaded images from storage and invalidates cached copies immediately.
                     </div>
@@ -403,7 +403,7 @@ export const PoliciesPage: React.FC<PoliciesPageProps> = ({
                     3. Permanent Self-Service Account Deletion
                   </h3>
                   <p>
-                    You can delete your account permanently at any time inside <strong>Settings → Data &amp; NDPA</strong> or via the public web deletion page at <a href="/account-deletion" target="_blank" rel="noopener noreferrer" className="underline font-semibold text-[#C4718E]">/account-deletion</a>:
+                    You can delete your account permanently at any time inside <strong>Settings → Data &amp; NDPA</strong> or via the public web deletion page at <a href="/account-deletion" target="_blank" rel="noopener noreferrer" className="underline font-semibold text-[#9E4B68] dark:text-[#E5A4BA]">/account-deletion</a>:
                   </p>
                   <ul className="list-disc pl-5 mt-1.5 space-y-1 text-xs">
                     <li>Your user profile, @username, recovery codes, password hash, and all active device sessions are erased immediately after password verification.</li>
@@ -418,13 +418,13 @@ export const PoliciesPage: React.FC<PoliciesPageProps> = ({
           {activeSection === 'moderation' && (
             <div className="space-y-6">
               <div>
-                <span className="text-[11px] font-mono text-[#82796F] dark:text-[#A89F95] uppercase tracking-wider">
+                <span className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase tracking-wider">
                   Doc Ref: SB-POL-05 · Rev: 2026.11
                 </span>
                 <h2 className="font-serif text-xl md:text-2xl font-bold text-[#171613] dark:text-[#F5EFE3] mt-1">
                   Reporting, Moderation, Suspension & Termination
                 </h2>
-                <p className="text-xs text-[#82796F] dark:text-[#A89F95] mt-0.5">
+                <p className="text-xs text-[#635B52] dark:text-[#A89F95] mt-0.5">
                   How flagged content is reviewed and when accounts are suspended or terminated
                 </p>
               </div>
@@ -471,13 +471,13 @@ export const PoliciesPage: React.FC<PoliciesPageProps> = ({
           {activeSection === 'free_access' && (
             <div className="space-y-6">
               <div>
-                <span className="text-[11px] font-mono text-[#82796F] dark:text-[#A89F95] uppercase tracking-wider">
+                <span className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase tracking-wider">
                   Doc Ref: SB-POL-06 · Rev: 2026.11
                 </span>
                 <h2 className="font-serif text-xl md:text-2xl font-bold text-[#171613] dark:text-[#F5EFE3] mt-1">
                   100% Free Access Charter
                 </h2>
-                <p className="text-xs text-[#82796F] dark:text-[#A89F95] mt-0.5">
+                <p className="text-xs text-[#635B52] dark:text-[#A89F95] mt-0.5">
                   Unrestricted social networking for every registered user at zero cost
                 </p>
               </div>
@@ -511,13 +511,13 @@ export const PoliciesPage: React.FC<PoliciesPageProps> = ({
           {activeSection === 'conduct' && (
             <div className="space-y-6">
               <div>
-                <span className="text-[11px] font-mono text-[#82796F] dark:text-[#A89F95] uppercase tracking-wider">
+                <span className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase tracking-wider">
                   Doc Ref: SB-POL-07 · Rev: 2026.11
                 </span>
                 <h2 className="font-serif text-xl md:text-2xl font-bold text-[#171613] dark:text-[#F5EFE3] mt-1">
                   Administrative Conduct & Security Safeguards
                 </h2>
-                <p className="text-xs text-[#82796F] dark:text-[#A89F95] mt-0.5">
+                <p className="text-xs text-[#635B52] dark:text-[#A89F95] mt-0.5">
                   Single Admin accountability and strict privacy boundaries
                 </p>
               </div>
@@ -547,13 +547,13 @@ export const PoliciesPage: React.FC<PoliciesPageProps> = ({
           {activeSection === 'support' && (
             <div className="space-y-6">
               <div>
-                <span className="text-[11px] font-mono text-[#82796F] dark:text-[#A89F95] uppercase tracking-wider">
+                <span className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase tracking-wider">
                   Doc Ref: SB-POL-08 · Rev: 2026.11
                 </span>
                 <h2 className="font-serif text-xl md:text-2xl font-bold text-[#171613] dark:text-[#F5EFE3] mt-1">
                   Support & Service Level Agreement (SLA)
                 </h2>
-                <p className="text-xs text-[#82796F] dark:text-[#A89F95] mt-0.5">
+                <p className="text-xs text-[#635B52] dark:text-[#A89F95] mt-0.5">
                   Contact channels, response targets, and safety escalation
                 </p>
               </div>
@@ -562,37 +562,37 @@ export const PoliciesPage: React.FC<PoliciesPageProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div className="p-3.5 rounded-xl glass-subtle">
                     <strong className="text-[#171613] dark:text-[#F5EFE3] block mb-1">General Community & Bug Reports</strong>
-                    <p className="text-[#82796F] dark:text-[#A89F95]">
+                    <p className="text-[#635B52] dark:text-[#A89F95]">
                       Account help, community questions, and technical bugs reviewed within <strong className="text-[#171613] dark:text-[#F5EFE3]">24 hours</strong>.
                     </p>
                   </div>
                   <div className="p-3.5 rounded-xl glass-subtle">
                     <strong className="text-[#171613] dark:text-[#F5EFE3] block mb-1">Recovery Codes &amp; Account Lockout</strong>
-                    <p className="text-[#82796F] dark:text-[#A89F95]">
+                    <p className="text-[#635B52] dark:text-[#A89F95]">
                       Use any unused single-use recovery code to reset your password anytime. If you lose your password, passkey, and all recovery codes, support cannot recover the account.
                     </p>
                   </div>
                   <div className="p-3.5 rounded-xl glass-subtle">
                     <strong className="text-[#171613] dark:text-[#F5EFE3] block mb-1">Moderation & Copyright Appeals</strong>
-                    <p className="text-[#82796F] dark:text-[#A89F95]">
+                    <p className="text-[#635B52] dark:text-[#A89F95]">
                       Appeals and IP notices reviewed within <strong className="text-[#171613] dark:text-[#F5EFE3]">48 hours</strong>.
                     </p>
                   </div>
                   <div className="p-3.5 rounded-xl glass-subtle">
                     <strong className="text-[#171613] dark:text-[#F5EFE3] block mb-1">Urgent Safety & Harassment Flags</strong>
-                    <p className="text-[#82796F] dark:text-[#A89F95]">
+                    <p className="text-[#635B52] dark:text-[#A89F95]">
                       Priority triage within <strong className="text-[#171613] dark:text-[#F5EFE3]">1 hour</strong>; reported posts hidden pending review.
                     </p>
                   </div>
                 </div>
 
-                <div className="pt-2 text-xs text-[#82796F] dark:text-[#A89F95] flex flex-col gap-1.5">
+                <div className="pt-2 text-xs text-[#635B52] dark:text-[#A89F95] flex flex-col gap-1.5">
                   <span>Independent Support Desk: support@schoolbackdoor.app · Community Safety Team (Akure, Nigeria)</span>
                   <div className="flex flex-wrap gap-3">
-                    <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline text-[#C4718E]">Public Privacy URL</a>
-                    <a href="/terms" target="_blank" rel="noopener noreferrer" className="underline text-[#C4718E]">Public Terms URL</a>
-                    <a href="/support" target="_blank" rel="noopener noreferrer" className="underline text-[#C4718E]">Public Support URL</a>
-                    <a href="/account-deletion" target="_blank" rel="noopener noreferrer" className="underline text-[#C4718E]">Public Account Deletion URL</a>
+                    <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline text-[#9E4B68] dark:text-[#E5A4BA]">Public Privacy URL</a>
+                    <a href="/terms" target="_blank" rel="noopener noreferrer" className="underline text-[#9E4B68] dark:text-[#E5A4BA]">Public Terms URL</a>
+                    <a href="/support" target="_blank" rel="noopener noreferrer" className="underline text-[#9E4B68] dark:text-[#E5A4BA]">Public Support URL</a>
+                    <a href="/account-deletion" target="_blank" rel="noopener noreferrer" className="underline text-[#9E4B68] dark:text-[#E5A4BA]">Public Account Deletion URL</a>
                   </div>
                 </div>
               </div>

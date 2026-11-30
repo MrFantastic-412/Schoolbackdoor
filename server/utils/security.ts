@@ -273,15 +273,6 @@ export function sanitizeInputText(raw: unknown, maxLen = 120): string {
 }
 
 /**
- * Cryptographically strong 6-digit numeric code generator using CSPRNG.
- */
-export function generateNumericOtp(digits = 6): string {
-  const min = Math.pow(10, digits - 1);
-  const max = Math.pow(10, digits);
-  return crypto.randomInt(min, max).toString();
-}
-
-/**
  * Validates that a URL is either a safe app-relative path (/foo) or http(s) URL,
  * blocking javascript:, vbscript:, data:, file:, and protocol-relative // URLs.
  */

@@ -473,6 +473,21 @@ export const communityService = {
     const safeLimit = Math.min(100, Math.max(1, limit));
     const safeOffset = Math.max(0, offset);
     const nowMs = Date.now();
+    const isAdmin = viewerRole === 'admin';
+    const hasViewer = Boolean(viewerId);
+    const blockFilterSql =
+      hasViewer && !isAdmin
+        ? `AND (
+             COALESCE(p.is_anonymous, 0) = 1
+             OR p.author_id = ?
+             OR p.author_id NOT IN (
+               SELECT blocked_id FROM user_blocks WHERE blocker_id = ?
+               UNION
+               SELECT blocker_id FROM user_blocks WHERE blocked_id = ?
+             )
+           )`
+        : '';
+
     const rows = withReadConnection((conn) =>
       conn.prepare(`
         SELECT 
@@ -487,43 +502,163 @@ export const communityService = {
           prof.avatar_url,
           prof.avatar_thumb_url,
           prof.verified,
-          CASE WHEN l.id IS NOT NULL THEN 1 ELSE 0 END as is_liked
+          CASE WHEN l.id IS NOT NULL THEN 1 ELSE 0 END as is_liked,
+          CASE WHEN rp.id IS NOT NULL THEN 1 ELSE 0 END as is_reposted,
+          CASE WHEN sp.id IS NOT NULL THEN 1 ELSE 0 END as is_saved
         FROM posts p
         JOIN users u ON u.id = p.author_id
         LEFT JOIN user_profiles prof ON prof.user_id = u.id
         LEFT JOIN likes l ON l.post_id = p.id AND l.user_id = ?
+        LEFT JOIN post_reposts rp ON rp.post_id = p.id AND rp.user_id = ?
+        LEFT JOIN saved_posts sp ON sp.post_id = p.id AND sp.user_id = ?
         WHERE p.community_id = ?
+          AND p.deleted_at IS NULL
+          AND u.status = 'active'
           AND COALESCE(p.is_hidden, 0) = 0
           AND p.created_at >= datetime('now', '-72 hours')
+          ${blockFilterSql}
         ORDER BY p.is_announcement DESC, p.is_pinned DESC, p.created_at DESC
         LIMIT ? OFFSET ?
-      `).all(viewerId, communityId, safeLimit, safeOffset) as any[]
+      `).all(
+        viewerId,
+        viewerId,
+        viewerId,
+        communityId,
+        ...(hasViewer && !isAdmin ? [viewerId, viewerId, viewerId] : []),
+        safeLimit,
+        safeOffset
+      ) as any[]
     );
 
     const activeRows = rows.filter((r) => computePostExpiresAtMs(r.created_at) > nowMs);
+    if (activeRows.length === 0) return [];
+
+    const postIds = activeRows.map((r) => r.id);
+    const placeholders = postIds.map(() => '?').join(',');
+    const commentsByPost = new Map<string, any[]>();
+    const allTexts: string[] = activeRows.map((r) => r.content).filter(Boolean);
+
+    withReadConnection((conn) => {
+      const commentRows = conn
+        .prepare(
+          `
+          SELECT
+            c.id,
+            c.post_id,
+            c.parent_comment_id,
+            c.author_id,
+            c.content,
+            c.images_json,
+            c.created_at,
+            c.edited_at,
+            pr.name as author_name,
+            pr.handle as author_handle,
+            pr.department as author_department,
+            pr.level as author_level,
+            pr.avatar_initials as author_avatar_initials,
+            pr.avatar_bg as author_avatar_bg,
+            pr.avatar_url as author_avatar_url,
+            pr.avatar_thumb_url as author_avatar_thumb_url,
+            pr.verified as author_verified
+          FROM comments c
+          JOIN users cu ON cu.id = c.author_id
+          JOIN user_profiles pr ON pr.user_id = c.author_id
+          WHERE c.post_id IN (${placeholders})
+            AND c.deleted_at IS NULL
+            AND cu.status = 'active'
+            ${
+              hasViewer && !isAdmin
+                ? `AND c.author_id NOT IN (
+                     SELECT blocked_id FROM user_blocks WHERE blocker_id = ?
+                     UNION
+                     SELECT blocker_id FROM user_blocks WHERE blocked_id = ?
+                   )`
+                : ''
+            }
+          ORDER BY c.created_at ASC
+        `
+        )
+        .all(...(hasViewer && !isAdmin ? [...postIds, viewerId, viewerId] : postIds)) as any[];
+
+      for (const c of commentRows) {
+        if (c.content) allTexts.push(c.content);
+        if (!commentsByPost.has(c.post_id)) commentsByPost.set(c.post_id, []);
+        let parsedCommentImages: string[] | undefined;
+        if (c.images_json) {
+          try {
+            const imgs = JSON.parse(c.images_json);
+            if (Array.isArray(imgs) && imgs.length > 0) parsedCommentImages = imgs;
+          } catch {
+            // ignore
+          }
+        }
+        commentsByPost.get(c.post_id)!.push({
+          id: c.id,
+          parentCommentId: c.parent_comment_id || undefined,
+          authorId: c.author_id,
+          authorName: c.author_name,
+          authorHandle: c.author_handle,
+          department: c.author_department,
+          level: c.author_level,
+          avatarInitials: c.author_avatar_initials,
+          avatarBg: c.author_avatar_bg,
+          avatarUrl: c.author_avatar_url || undefined,
+          avatarThumbUrl: c.author_avatar_thumb_url || c.author_avatar_url || undefined,
+          verified: Boolean(c.author_verified),
+          content: c.content,
+          images: parsedCommentImages,
+          isEdited: Boolean(c.edited_at),
+          timestamp: c.created_at,
+        });
+      }
+    });
+
     const pollsByPost = hydratePollsForRows(activeRows, viewerId);
-    const resolvedMentionMap = mentionService.resolveHandlesBatch(
-      activeRows.map((r) => r.content),
-      { viewerId, communityId }
-    );
-    return activeRows.map((r) =>
-      this.formatPostRow(
+    const resolvedMentionMap = mentionService.resolveHandlesBatch(allTexts, { viewerId, communityId });
+    return activeRows.map((r) => {
+      const comments = (commentsByPost.get(r.id) || []).map((c) => ({
+        ...c,
+        mentions: mentionService.pickMentionsForText(c.content, resolvedMentionMap),
+      }));
+      return this.formatPostRow(
         r,
         pollsByPost.get(r.id),
-        mentionService.pickMentionsForText(r.content, resolvedMentionMap)
-      )
-    );
+        mentionService.pickMentionsForText(r.content, resolvedMentionMap),
+        comments
+      );
+    });
   },
 
   getCommunityPostsPaginated(communityId: string, viewerId = 'u-ayodele', limit = 20, offset = 0, viewerRole = 'student') {
     assertCommunityReadAccess(communityId, viewerId, viewerRole);
     const safeLimit = Math.min(50, Math.max(1, limit));
     const safeOffset = Math.max(0, offset);
+    const isAdmin = viewerRole === 'admin';
+    const hasViewer = Boolean(viewerId);
+    const blockFilterSql =
+      hasViewer && !isAdmin
+        ? `AND (
+             COALESCE(p.is_anonymous, 0) = 1
+             OR p.author_id = ?
+             OR p.author_id NOT IN (
+               SELECT blocked_id FROM user_blocks WHERE blocker_id = ?
+               UNION
+               SELECT blocker_id FROM user_blocks WHERE blocked_id = ?
+             )
+           )`
+        : '';
     const totalRow = withReadConnection((conn) =>
       conn.prepare(`
-        SELECT COUNT(*) as c FROM posts
-        WHERE community_id = ? AND COALESCE(is_hidden, 0) = 0 AND created_at >= datetime('now', '-72 hours')
-      `).get(communityId) as { c: number } | undefined
+        SELECT COUNT(*) as c
+        FROM posts p
+        JOIN users u ON u.id = p.author_id
+        WHERE p.community_id = ?
+          AND p.deleted_at IS NULL
+          AND u.status = 'active'
+          AND COALESCE(p.is_hidden, 0) = 0
+          AND p.created_at >= datetime('now', '-72 hours')
+          ${blockFilterSql}
+      `).get(communityId, ...(hasViewer && !isAdmin ? [viewerId, viewerId, viewerId] : [])) as { c: number } | undefined
     );
     const total = Number(totalRow?.c || 0);
     const posts = this.getCommunityPosts(communityId, viewerId, safeLimit, safeOffset, viewerRole);
@@ -580,7 +715,7 @@ export const communityService = {
       const isAnnouncement = input.isAnnouncement ? 1 : 0;
       const urgency = input.announcementUrgency === 'high' ? 'high' : 'normal';
       const sanitizedLocation = input.location ? validateLocationInput(input.location) : null;
-      const externalImages = fileService.externalizeImages(input.images, authorId);
+      const externalImages = fileService.externalizeImages(input.images, authorId, { contextType: 'post' });
 
       db.prepare(`
         INSERT INTO posts (
@@ -687,7 +822,7 @@ export const communityService = {
     });
   },
 
-  formatPostRow(r: any, hydratedPoll?: any, mentions?: ResolvedMention[]) {
+  formatPostRow(r: any, hydratedPoll?: any, mentions?: ResolvedMention[], comments: any[] = []) {
     let location = undefined;
     if (r.location_json) {
       try {
@@ -724,6 +859,7 @@ export const communityService = {
       schoolTag: r.school_tag || undefined,
       hostelTag: r.hostel_tag || undefined,
       communityId: r.community_id || undefined,
+      areaKey: r.area_key || undefined,
       isAnnouncement: Boolean(r.is_announcement),
       announcementUrgency: r.announcement_urgency || 'normal',
       isPinned: Boolean(r.is_pinned),
@@ -736,10 +872,13 @@ export const communityService = {
       likes: r.likes_count || 0,
       commentsCount: r.comments_count || 0,
       reposts: r.reposts_count || 0,
+      viewsCount: Number(r.views_count || 0),
+      sharesCount: Number(r.shares_count || 0),
       isLiked: Boolean(r.is_liked),
-      isReposted: false,
+      isReposted: Boolean(r.is_reposted),
+      isSaved: Boolean(r.is_saved),
       timestamp: r.created_at,
-      comments: [],
+      comments,
     };
   },
 

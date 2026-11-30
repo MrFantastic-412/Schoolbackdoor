@@ -171,6 +171,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [adminSetupConfirm, setAdminSetupConfirm] = useState('');
   const isSubmittingRef = useRef(false);
   const regIdempotencyKeyRef = useRef<string | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) window.clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -357,7 +364,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       await navigator.clipboard.writeText(issuedRecoveryCodes.join('\n'));
       setCopiedCodes(true);
       triggerHaptic('success');
-      setTimeout(() => setCopiedCodes(false), 2500);
+      if (copiedTimerRef.current) window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => setCopiedCodes(false), 2500);
     } catch {
       setError('Could not access clipboard automatically. Please use Download .txt or copy manually.');
     }
@@ -549,7 +557,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <div className="font-serif font-bold text-lg text-[#171613] dark:text-[#F5EFE3] mt-1">
               Schoolbackdoor
             </div>
-            <p className="text-xs text-[#82796F] dark:text-[#A89F95]">
+            <p className="text-xs text-[#635B52] dark:text-[#A89F95]">
               {mode === 'login'
                 ? 'Sign in with your @username and password or passkey'
                 : mode === 'register'
@@ -583,7 +591,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               role="alert"
               className="p-3 rounded-xl bg-[#F6E2E6] dark:bg-[#4A2532]/70 border border-[#D98BA5]/60 dark:border-[#D98BA5]/45 text-[#171613] dark:text-[#F5EFE3] text-xs flex items-start gap-2"
             >
-              <AlertCircle className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA] shrink-0 mt-0.5" />
+              <AlertCircle className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0 mt-0.5" />
               <span>{error}</span>
             </div>
           )}
@@ -610,7 +618,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-[11px] font-semibold tracking-wide text-[#82796F] dark:text-[#A89F95] uppercase">
+                  <label className="text-[11px] font-semibold tracking-wide text-[#635B52] dark:text-[#A89F95] uppercase">
                     Password
                   </label>
                   <button
@@ -622,7 +630,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       setError(null);
                       setSuccessMsg(null);
                     }}
-                    className="text-[11px] font-semibold text-[#171613] dark:text-[#F5EFE3] hover:text-[#C4718E] dark:hover:text-[#E5A4BA] transition-colors cursor-pointer"
+                    className="text-[11px] font-semibold text-[#171613] dark:text-[#F5EFE3] hover:text-[#9E4B68] dark:hover:text-[#E5A4BA] transition-colors cursor-pointer"
                   >
                     Forgot Password?
                   </button>
@@ -643,7 +651,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         setShowPassword((v) => !v);
                       }}
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="p-1.5 rounded-lg text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
+                      className="p-1.5 rounded-lg text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -665,8 +673,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 />
               )}
 
-              <div className="text-[11px] text-[#82796F] dark:text-[#A89F95] bg-[#E8DDCC]/45 dark:bg-white/5 px-3.5 py-2.5 rounded-xl flex items-center gap-2 border border-transparent dark:border-white/8">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#C4718E] dark:text-[#E5A4BA] shrink-0" />
+              <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] bg-[#E8DDCC]/45 dark:bg-white/5 px-3.5 py-2.5 rounded-xl flex items-center gap-2 border border-transparent dark:border-white/8">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0" />
                 <span>Private by design: zero email, phone number, or external messaging required.</span>
               </div>
 
@@ -674,7 +682,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 {isLoading ? 'Signing in...' : 'Sign In'}
               </GlassButton>
 
-              <div className="flex items-center gap-2.5 text-[11px] text-[#82796F] dark:text-[#A89F95]">
+              <div className="flex items-center gap-2.5 text-[11px] text-[#635B52] dark:text-[#A89F95]">
                 <div className="h-px flex-1 bg-[#171613]/10 dark:bg-white/10" />
                 <span className="font-mono uppercase tracking-wider">or</span>
                 <div className="h-px flex-1 bg-[#171613]/10 dark:bg-white/10" />
@@ -689,17 +697,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   onClick={handlePasskeyLogin}
                   className="w-full"
                 >
-                  <Fingerprint className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA]" />
+                  <Fingerprint className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
                   <span>{isPasskeyBusy ? 'Waiting for Passkey...' : 'Sign in with Passkey'}</span>
                 </GlassButton>
-                <p className="text-[11px] text-center text-[#82796F] dark:text-[#A89F95]">
+                <p className="text-[11px] text-center text-[#635B52] dark:text-[#A89F95]">
                   {webauthnSupported
                     ? 'Leave @username blank for discoverable passkeys, or enter it to filter.'
                     : 'Passkeys require HTTPS and a supported browser; password sign-in works everywhere.'}
                 </p>
               </div>
 
-              <div className="pt-1 flex items-center justify-center gap-1.5 text-xs text-[#82796F] dark:text-[#A89F95]">
+              <div className="pt-1 flex items-center justify-center gap-1.5 text-xs text-[#635B52] dark:text-[#A89F95]">
                 <span>New to Schoolbackdoor?</span>
                 <button
                   type="button"
@@ -709,7 +717,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     setError(null);
                     setSuccessMsg(null);
                   }}
-                  className="font-semibold text-[#C4718E] dark:text-[#E5A4BA] hover:underline cursor-pointer"
+                  className="font-semibold text-[#9E4B68] dark:text-[#E5A4BA] hover:underline cursor-pointer"
                 >
                   Create Account
                 </button>
@@ -738,12 +746,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         <button
                           type="button"
                           onClick={() => setShowAdminSetupForm(false)}
-                          className="text-[11px] underline text-[#82796F] cursor-pointer"
+                          className="text-[11px] underline text-[#635B52] dark:text-[#A89F95] cursor-pointer"
                         >
                           Cancel
                         </button>
                       </div>
-                      <p className="text-[11px] text-[#82796F] dark:text-[#A89F95]">
+                      <p className="text-[11px] text-[#635B52] dark:text-[#A89F95]">
                         Available once on a fresh installation with no <code className="font-mono">ADMIN_PASSWORD</code> set.
                       </p>
                       <GlassInput
@@ -811,7 +819,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     <div className="text-xs font-semibold text-[#171613] dark:text-[#F5EFE3]">
                       Profile Picture (Optional)
                     </div>
-                    <div className="text-[11px] text-[#82796F] dark:text-[#A89F95] truncate">
+                    <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] truncate">
                       {IMAGE_UPLOAD_GUIDANCE}
                     </div>
                   </div>
@@ -836,7 +844,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         setPendingAvatar(null);
                       }}
                       aria-label="Remove selected profile picture"
-                      className="min-h-[38px] min-w-[38px] rounded-xl glass-subtle text-[#82796F] hover:text-[#C4718E] flex items-center justify-center cursor-pointer"
+                      className="min-h-[38px] min-w-[38px] rounded-xl glass-subtle text-[#635B52] dark:text-[#A89F95] hover:text-[#9E4B68] flex items-center justify-center cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -884,7 +892,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         setShowPassword((v) => !v);
                       }}
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="p-1.5 rounded-lg text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
+                      className="p-1.5 rounded-lg text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -898,12 +906,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         className={`text-[11px] flex items-center gap-1.5 ${
                           item.met
                             ? 'text-[#171613] dark:text-[#E5A4BA] font-medium'
-                            : 'text-[#82796F] dark:text-[#A89F95]'
+                            : 'text-[#635B52] dark:text-[#A89F95]'
                         }`}
                       >
                         <span
                           className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                            item.met ? 'bg-[#C4718E] dark:bg-[#E5A4BA]' : 'bg-[#82796F]/40'
+                            item.met ? 'bg-[#9E4B68] dark:bg-[#E5A4BA]' : 'bg-[#635B52]/40'
                           }`}
                         />
                         <span>{item.label}</span>
@@ -930,7 +938,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       setShowConfirmPassword((v) => !v);
                     }}
                     aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
-                    className="p-1.5 rounded-lg text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
+                    className="p-1.5 rounded-lg text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
                   >
                     {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -951,7 +959,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     href="/terms"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="font-semibold underline text-[#C4718E] dark:text-[#E5A4BA]"
+                    className="font-semibold underline text-[#9E4B68] dark:text-[#E5A4BA]"
                   >
                     Terms &amp; Community Guidelines
                   </a>{' '}
@@ -960,7 +968,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     href="/privacy"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="font-semibold underline text-[#C4718E] dark:text-[#E5A4BA]"
+                    className="font-semibold underline text-[#9E4B68] dark:text-[#E5A4BA]"
                   >
                     Privacy Policy
                   </a>{' '}
@@ -983,7 +991,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           {mode === 'recoveryCodes' && (
             <div className="space-y-3.5">
               <div className="p-3 rounded-xl bg-[#F6E2E6]/75 dark:bg-[#4A2532]/55 border border-[#D98BA5]/60 text-[11px] text-[#171613] dark:text-[#F5EFE3] leading-relaxed flex items-start gap-2">
-                <ShieldAlert className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA] shrink-0 mt-0.5" />
+                <ShieldAlert className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0 mt-0.5" />
                 <span>
                   These <strong>10 single-use recovery codes</strong> are shown <strong>only once</strong>. Each code can reset your password once. Keep them offline or in a password manager.
                 </span>
@@ -995,7 +1003,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     key={code}
                     className="px-2.5 py-1.5 rounded-lg bg-[#FFFCF7]/85 dark:bg-[#1E1C18] border border-[#171613]/8 dark:border-white/8 text-[#171613] dark:text-[#F5EFE3] flex items-center justify-between gap-1.5"
                   >
-                    <span className="text-[10px] text-[#82796F] dark:text-[#A89F95]">
+                    <span className="text-[10px] text-[#635B52] dark:text-[#A89F95]">
                       {String(idx + 1).padStart(2, '0')}
                     </span>
                     <span className="font-semibold tracking-tight select-all">{code}</span>
@@ -1061,7 +1069,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   className={`px-3 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                     recoveryMethod === 'code'
                       ? 'bg-[#D98BA5] text-[#171613] shadow-xs'
-                      : 'text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3]'
+                      : 'text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3]'
                   }`}
                 >
                   <KeyRound className="w-3.5 h-3.5" />
@@ -1078,7 +1086,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   className={`px-3 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                     recoveryMethod === 'passkey'
                       ? 'bg-[#D98BA5] text-[#171613] shadow-xs'
-                      : 'text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3]'
+                      : 'text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3]'
                   }`}
                 >
                   <Fingerprint className="w-3.5 h-3.5" />
@@ -1088,7 +1096,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
               {recoveryMethod === 'code' ? (
                 <form onSubmit={handleRecoveryReset} className="space-y-3">
-                  <p className="text-xs text-[#82796F] dark:text-[#A89F95] leading-relaxed">
+                  <p className="text-xs text-[#635B52] dark:text-[#A89F95] leading-relaxed">
                     Enter your <strong>@username</strong>, one unused <strong>single-use recovery code</strong>, and choose a strong new password.
                   </p>
 
@@ -1134,7 +1142,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             setShowNewPassword((v) => !v);
                           }}
                           aria-label={showNewPassword ? 'Hide password' : 'Show password'}
-                          className="p-1.5 rounded-lg text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
+                          className="p-1.5 rounded-lg text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
                         >
                           {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                         </button>
@@ -1148,12 +1156,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             className={`text-[11px] flex items-center gap-1.5 ${
                               item.met
                                 ? 'text-[#171613] dark:text-[#E5A4BA] font-medium'
-                                : 'text-[#82796F] dark:text-[#A89F95]'
+                                : 'text-[#635B52] dark:text-[#A89F95]'
                             }`}
                           >
                             <span
                               className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                item.met ? 'bg-[#C4718E] dark:bg-[#E5A4BA]' : 'bg-[#82796F]/40'
+                                item.met ? 'bg-[#9E4B68] dark:bg-[#E5A4BA]' : 'bg-[#635B52]/40'
                               }`}
                             />
                             <span>{item.label}</span>
@@ -1180,7 +1188,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </form>
               ) : !passkeyRecoveryToken ? (
                 <div className="space-y-3">
-                  <p className="text-xs text-[#82796F] dark:text-[#A89F95] leading-relaxed">
+                  <p className="text-xs text-[#635B52] dark:text-[#A89F95] leading-relaxed">
                     Verify your identity with a saved <strong>passkey</strong> to set a new password and sign out other devices.
                   </p>
 
@@ -1208,7 +1216,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </GlassButton>
 
                   {!webauthnSupported && (
-                    <p className="text-[11px] text-[#82796F] dark:text-[#A89F95]">
+                    <p className="text-[11px] text-[#635B52] dark:text-[#A89F95]">
                       Passkeys are not available in this browser or non-HTTPS context. Switch to Recovery Code above instead.
                     </p>
                   )}
@@ -1227,7 +1235,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         setError(null);
                         setSuccessMsg(null);
                       }}
-                      className="text-[11px] underline text-[#C4718E] dark:text-[#E5A4BA] cursor-pointer"
+                      className="text-[11px] underline text-[#9E4B68] dark:text-[#E5A4BA] cursor-pointer"
                     >
                       Start over
                     </button>
@@ -1251,7 +1259,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             setShowNewPassword((v) => !v);
                           }}
                           aria-label={showNewPassword ? 'Hide password' : 'Show password'}
-                          className="p-1.5 rounded-lg text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
+                          className="p-1.5 rounded-lg text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
                         >
                           {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                         </button>
@@ -1265,12 +1273,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                             className={`text-[11px] flex items-center gap-1.5 ${
                               item.met
                                 ? 'text-[#171613] dark:text-[#E5A4BA] font-medium'
-                                : 'text-[#82796F] dark:text-[#A89F95]'
+                                : 'text-[#635B52] dark:text-[#A89F95]'
                             }`}
                           >
                             <span
                               className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                item.met ? 'bg-[#C4718E] dark:bg-[#E5A4BA]' : 'bg-[#82796F]/40'
+                                item.met ? 'bg-[#9E4B68] dark:bg-[#E5A4BA]' : 'bg-[#635B52]/40'
                               }`}
                             />
                             <span>{item.label}</span>
@@ -1297,7 +1305,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </form>
               )}
 
-              <div className="p-3 rounded-xl glass-subtle border border-[#171613]/10 dark:border-white/10 text-[11px] text-[#82796F] dark:text-[#A89F95] leading-relaxed">
+              <div className="p-3 rounded-xl glass-subtle border border-[#171613]/10 dark:border-white/10 text-[11px] text-[#635B52] dark:text-[#A89F95] leading-relaxed">
                 <strong className="text-[#171613] dark:text-[#F5EFE3] block mb-0.5">
                   No password, passkey, or unused recovery codes left?
                 </strong>

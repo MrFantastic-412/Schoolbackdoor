@@ -38,7 +38,7 @@ export const LazyLeafletMap: React.FC<LazyLeafletMapProps> = (props) => {
       fallback={
         <div
           style={{ height }}
-          className={`w-full rounded-2xl bg-[#FFFCF7]/75 border border-[#171613]/10 flex items-center justify-center text-xs text-[#82796F] animate-pulse ${props.className || ''}`}
+          className={`w-full rounded-2xl bg-[#FFFCF7]/75 dark:bg-[#23211C]/80 border border-[#171613]/10 dark:border-[#F5EFE3]/10 flex items-center justify-center text-xs text-[#635B52] dark:text-[#A89F95] animate-pulse ${props.className || ''}`}
         >
           Loading campus map...
         </div>

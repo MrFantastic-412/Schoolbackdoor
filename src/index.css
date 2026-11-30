@@ -10,9 +10,9 @@
   --color-cream-white: #FFFCF7;
   --color-beige: #E8DDCC;
   --color-ink: #171613;
-  --color-ink-muted: #82796F;
+  --color-ink-muted: #635B52;
   --color-pink: #D98BA5;
-  --color-pink-deep: #C4718E;
+  --color-pink-deep: #9E4B68;
   --color-pink-soft: #F6E2E6;
 
   /* Legacy alias alignment */
@@ -26,9 +26,9 @@
   --sb-cream-white: #FFFCF7;
   --sb-beige: #E8DDCC;
   --sb-black: #171613;
-  --sb-muted: #82796F;
+  --sb-muted: #635B52;
   --sb-pink: #D98BA5;
-  --sb-pink-deep: #C4718E;
+  --sb-pink-deep: #9E4B68;
   --sb-pink-soft: #F6E2E6;
 
   --sb-glass-subtle: rgba(255, 252, 247, 0.68);
@@ -98,8 +98,12 @@
   }
 
   :focus-visible {
-    outline: 2px solid #D98BA5;
+    outline: 2px solid #9E4B68;
     outline-offset: 2px;
+  }
+
+  .dark :focus-visible {
+    outline-color: #D98BA5;
   }
 }
 
@@ -371,7 +375,7 @@
 }
 .custom-pin-point.pin-saved {
   background-color: #FFFCF7;
-  color: #C4718E;
+  color: #9E4B68;
   border-color: #D98BA5;
   box-shadow: 0 6px 14px -3px rgba(196, 113, 142, 0.32);
 }

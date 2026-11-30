@@ -68,11 +68,11 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = memo(({
         className={`flex-1 min-h-[48px] rounded-xl flex flex-col items-center justify-center gap-0.5 py-1 px-1 cursor-pointer transition-all relative ${
           isActive
             ? 'bg-[#D98BA5]/25 text-[#171613] dark:text-[#F5EFE3]'
-            : 'text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3]'
+            : 'text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3]'
         }`}
       >
         <div className="relative">
-          <span className={isActive ? 'text-[#171613] dark:text-[#F5EFE3]' : 'text-[#82796F] dark:text-[#A89F95]'}>
+          <span className={isActive ? 'text-[#171613] dark:text-[#F5EFE3]' : 'text-[#635B52] dark:text-[#A89F95]'}>
             {tab.icon}
           </span>
           {tab.badge !== undefined && tab.badge > 0 && (
@@ -83,7 +83,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = memo(({
         </div>
         <span
           className={`text-[10px] tracking-tight leading-none ${
-            isActive ? 'font-bold text-[#171613] dark:text-[#F5EFE3]' : 'font-medium text-[#82796F] dark:text-[#A89F95]'
+            isActive ? 'font-bold text-[#171613] dark:text-[#F5EFE3]' : 'font-medium text-[#635B52] dark:text-[#A89F95]'
           }`}
         >
           {tab.label}

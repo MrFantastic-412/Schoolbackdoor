@@ -42,6 +42,7 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
   onRemove,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const closeTimerRef = useRef<number | null>(null);
   const dragStartRef = useRef<{ pointerX: number; pointerY: number; startOffsetX: number; startOffsetY: number } | null>(
     null
   );
@@ -97,6 +98,10 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) {
+      if (closeTimerRef.current) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
       setLoadedImage(null);
       setScale(1);
       setOffsetX(0);
@@ -112,6 +117,12 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
     if (initialFile) {
       void processSelectedFile(initialFile);
     }
+    return () => {
+      if (closeTimerRef.current) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
   }, [isOpen, initialFile, processSelectedFile]);
 
   const displayGeometry = useMemo(() => {
@@ -202,7 +213,8 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
       });
       setProgress(100);
       setSuccessMsg('Profile picture updated.');
-      setTimeout(() => {
+      if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = window.setTimeout(() => {
         onClose();
       }, 450);
     } catch (err: any) {
@@ -222,7 +234,8 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
       await onRemove();
       setLoadedImage(null);
       setSuccessMsg('Profile picture removed.');
-      setTimeout(() => {
+      if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = window.setTimeout(() => {
         onClose();
       }, 400);
     } catch (err: any) {
@@ -243,7 +256,7 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
         <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 sm:py-4 border-b border-stone-200 dark:border-stone-800 shrink-0">
           <div>
             <h2 className="text-base font-semibold text-[#171613] dark:text-[#F5EFE3]">{title}</h2>
-            <p className="text-xs text-[#82796F] dark:text-stone-400 mt-0.5">
+            <p className="text-xs text-[#635B52] dark:text-stone-400 mt-0.5">
               {IMAGE_UPLOAD_GUIDANCE}
             </p>
           </div>
@@ -275,7 +288,7 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
                   onPointerMove={handlePointerMove}
                   onPointerUp={handlePointerUp}
                   onPointerCancel={handlePointerUp}
-                  className="relative overflow-hidden rounded-full bg-stone-900 border-2 border-[#C4718E] dark:border-[#E5A4BA] cursor-grab active:cursor-grabbing touch-none select-none shadow-inner"
+                  className="relative overflow-hidden rounded-full bg-stone-900 border-2 border-[#9E4B68] dark:border-[#E5A4BA] cursor-grab active:cursor-grabbing touch-none select-none shadow-inner"
                   style={{ width: CROP_VIEWPORT_PX, height: CROP_VIEWPORT_PX }}
                 >
                   <img
@@ -292,7 +305,7 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
                   />
                   <div className="pointer-events-none absolute inset-0 rounded-full ring-1 ring-inset ring-white/30" />
                 </div>
-                <p className="text-xs text-[#82796F] dark:text-stone-400 mt-2">
+                <p className="text-xs text-[#635B52] dark:text-stone-400 mt-2">
                   Drag to reposition · Pinch or slide to zoom
                 </p>
               </div>
@@ -315,7 +328,7 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
                   value={scale}
                   onChange={(e) => handleZoomChange(Number(e.target.value))}
                   aria-label="Zoom level"
-                  className="flex-1 accent-[#C4718E] dark:accent-[#E5A4BA] cursor-pointer"
+                  className="flex-1 accent-[#9E4B68] dark:accent-[#E5A4BA] cursor-pointer"
                 />
                 <button
                   type="button"
@@ -366,9 +379,9 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isLoadingFile}
-                className="w-full py-3.5 px-4 rounded-xl border border-dashed border-stone-300 dark:border-stone-700 hover:border-[#C4718E] dark:hover:border-[#E5A4BA] bg-stone-50/70 dark:bg-stone-900/40 flex flex-col items-center gap-1.5 text-center transition-colors"
+                className="w-full py-3.5 px-4 rounded-xl border border-dashed border-stone-300 dark:border-stone-700 hover:border-[#9E4B68] dark:hover:border-[#E5A4BA] bg-stone-50/70 dark:bg-stone-900/40 flex flex-col items-center gap-1.5 text-center transition-colors"
               >
-                <UploadCloud className="w-5 h-5 text-[#C4718E] dark:text-[#E5A4BA]" />
+                <UploadCloud className="w-5 h-5 text-[#9E4B68] dark:text-[#E5A4BA]" />
                 <span className="text-sm font-medium text-[#171613] dark:text-[#F5EFE3]">
                   {isLoadingFile
                     ? 'Preparing image...'
@@ -376,7 +389,7 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
                     ? 'Choose a new photo to replace'
                     : 'Choose a profile picture'}
                 </span>
-                <span className="text-xs text-[#82796F] dark:text-stone-400">
+                <span className="text-xs text-[#635B52] dark:text-stone-400">
                   {IMAGE_UPLOAD_GUIDANCE}
                 </span>
               </button>
@@ -391,7 +404,7 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
               </div>
               <div className="h-1.5 w-full rounded-full bg-stone-200 dark:bg-stone-800 overflow-hidden">
                 <div
-                  className="h-full bg-[#C4718E] dark:bg-[#E5A4BA] transition-all duration-150"
+                  className="h-full bg-[#9E4B68] dark:bg-[#E5A4BA] transition-all duration-150"
                   style={{ width: `${progress}%` }}
                 />
               </div>

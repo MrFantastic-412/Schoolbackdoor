@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, ImageOff, Maximize2, Minimize2, X } from 'lucide-react';
 import { getThumbnailUrl, resolveMediaUrl } from '../../utils/mediaUrl';
 import { triggerHaptic } from '../../utils/haptics';
@@ -21,6 +21,8 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const [isZoomed, setIsZoomed] = useState(false);
   const [hasError, setHasError] = useState(false);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     setCurrentIndex(initialIndex);
@@ -34,6 +36,10 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    const rafId = window.requestAnimationFrame(() => {
+      closeBtnRef.current?.focus();
+    });
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -46,7 +52,13 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
     };
 
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('keydown', handleKeyDown);
+      if (previousFocusRef.current && document.contains(previousFocusRef.current)) {
+        previousFocusRef.current.focus();
+      }
+    };
   }, [isOpen, images.length, onClose]);
 
   if (!isOpen || images.length === 0) return null;
@@ -71,10 +83,15 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
   const handleDownload = (e: React.MouseEvent) => {
     e.stopPropagation();
     triggerHaptic('tap');
+    if (!resolvedCurrentImage) return;
+    const extMatch = resolvedCurrentImage.match(/\.(jpg|jpeg|png|webp)(?:[?#]|$)/i);
+    const ext = extMatch ? extMatch[1].toLowerCase() : 'jpg';
     const link = document.createElement('a');
     link.href = resolvedCurrentImage;
-    link.download = `schoolbackdoor-photo-${Date.now()}.jpg`;
+    link.download = `schoolbackdoor-photo-${Date.now()}.${ext}`;
+    document.body.appendChild(link);
     link.click();
+    document.body.removeChild(link);
   };
 
   const handleCloseViewer = () => {
@@ -132,6 +149,7 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
           </button>
 
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={handleCloseViewer}
             aria-label="Close viewer"
@@ -166,6 +184,7 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
           <img
             src={resolvedCurrentImage}
             alt={title || `Photo ${currentIndex + 1}`}
+            referrerPolicy="no-referrer"
             decoding="async"
             onError={() => setHasError(true)}
             className={`rounded-2xl shadow-2xl transition-transform duration-200 object-contain ${
@@ -214,6 +233,7 @@ export const ImageViewerModal: React.FC<ImageViewerModalProps> = ({
             >
               <img
                 src={getThumbnailUrl(img)}
+                referrerPolicy="no-referrer"
                 onError={(e) => {
                   const el = e.currentTarget;
                   if (el.dataset.fallbackApplied === '1') return;

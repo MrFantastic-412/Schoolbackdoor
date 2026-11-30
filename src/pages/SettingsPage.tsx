@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
@@ -225,9 +225,22 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
   }, [profile?.userId, activeSettingsTab]);
 
+  const noticeTimerRef = useRef<number | null>(null);
+  const savedTimerRef = useRef<number | null>(null);
+  const notifSavedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
+      if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+      if (notifSavedTimerRef.current !== null) window.clearTimeout(notifSavedTimerRef.current);
+    };
+  }, []);
+
   const showNotice = (msg: string) => {
     setActionNotice(msg);
-    setTimeout(() => setActionNotice(null), 3000);
+    if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => setActionNotice(null), 3000);
   };
 
   const handleUnblock = async (blockedUserId: string, name: string) => {
@@ -261,7 +274,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       setSavedSuccess(true);
       triggerHaptic('success');
       showNotice('Privacy preferences saved.');
-      setTimeout(() => setSavedSuccess(false), 2500);
+      if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+      savedTimerRef.current = window.setTimeout(() => setSavedSuccess(false), 2500);
     } catch (e: any) {
       console.error('Failed to sync privacy preferences:', e);
       triggerHaptic('error');
@@ -285,7 +299,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       setNotifSavedSuccess(true);
       triggerHaptic('success');
       showNotice(noticeLabel);
-      setTimeout(() => setNotifSavedSuccess(false), 2500);
+      if (notifSavedTimerRef.current !== null) window.clearTimeout(notifSavedTimerRef.current);
+      notifSavedTimerRef.current = window.setTimeout(() => setNotifSavedSuccess(false), 2500);
     } catch (e: any) {
       triggerHaptic('error');
       showNotice(e?.message || 'Unable to update notification settings.');
@@ -336,13 +351,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       <div className="w-full max-w-3xl flex flex-col gap-6">
         {/* Header */}
         <div className="border-b border-[#171613]/10 dark:border-[#F5EFE3]/12 pb-5">
-          <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#82796F] dark:text-[#A89F95]">
+          <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-[#635B52] dark:text-[#A89F95]">
             Account Preferences
           </div>
           <h1 className="font-serif text-2xl md:text-3xl font-bold tracking-tight text-[#171613] dark:text-[#F5EFE3] mt-1">
             Settings &amp; Appearance
           </h1>
-          <p className="text-xs md:text-sm text-[#82796F] dark:text-[#A89F95] mt-1">
+          <p className="text-xs md:text-sm text-[#635B52] dark:text-[#A89F95] mt-1">
             Customize theme appearance, privacy shielding, blocked users, notifications, and NDPA data rights. All Schoolbackdoor features are 100% free.
           </p>
         </div>
@@ -368,13 +383,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               {resolvedTheme === 'dark' ? (
                 <Moon className="w-4 h-4 text-[#D98BA5]" />
               ) : (
-                <Sun className="w-4 h-4 text-[#C4718E]" />
+                <Sun className="w-4 h-4 text-[#9E4B68]" />
               )}
               <h2 className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3]">
                 Appearance &amp; Theme
               </h2>
             </div>
-            <span className="text-[11px] font-mono text-[#82796F] dark:text-[#A89F95] capitalize">
+            <span className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] capitalize">
               Active: {themePreference}
             </span>
           </div>
@@ -395,7 +410,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   }}
                   className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex items-start gap-3 min-h-[56px] ${
                     selected
-                      ? 'bg-[#F6E2E6]/85 dark:bg-[#D98BA5]/20 border-[#C4718E] dark:border-[#D98BA5] shadow-xs'
+                      ? 'bg-[#F6E2E6]/85 dark:bg-[#D98BA5]/20 border-[#9E4B68] dark:border-[#D98BA5] shadow-xs'
                       : 'bg-[#FFFCF7]/75 dark:bg-[#23211C]/75 border-[#171613]/10 dark:border-[#F5EFE3]/10 hover:bg-[#FFFCF7] dark:hover:bg-[#2A2722]'
                   }`}
                 >
@@ -413,9 +428,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       <span className="text-xs font-semibold text-[#171613] dark:text-[#F5EFE3]">
                         {opt.label}
                       </span>
-                      {selected && <Check className="w-3.5 h-3.5 text-[#C4718E] dark:text-[#E5A4BA] shrink-0" />}
+                      {selected && <Check className="w-3.5 h-3.5 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0" />}
                     </div>
-                    <p className="text-[11px] text-[#82796F] dark:text-[#A89F95] mt-0.5 leading-snug">
+                    <p className="text-[11px] text-[#635B52] dark:text-[#A89F95] mt-0.5 leading-snug">
                       {opt.description}
                     </p>
                   </div>
@@ -430,12 +445,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           <GlassCard tone="cream" padding="lg" className="flex flex-col gap-3.5">
             <div className="flex items-center justify-between gap-2 border-b border-[#171613]/10 dark:border-[#F5EFE3]/10 pb-3">
               <div className="flex items-center gap-2">
-                <Camera className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA]" />
+                <Camera className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
                 <h2 className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3]">
                   Profile Picture
                 </h2>
               </div>
-              <span className="text-[11px] font-mono text-[#82796F] dark:text-[#A89F95]">
+              <span className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95]">
                 {IMAGE_UPLOAD_GUIDANCE}
               </span>
             </div>
@@ -455,10 +470,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   <div className="text-sm font-semibold text-[#171613] dark:text-[#F5EFE3] truncate">
                     {profile.name}
                   </div>
-                  <div className="text-xs text-[#82796F] dark:text-[#A89F95] font-mono truncate">
+                  <div className="text-xs text-[#635B52] dark:text-[#A89F95] font-mono truncate">
                     {profile.handle}
                   </div>
-                  <p className="text-[11px] text-[#82796F] dark:text-[#A89F95] mt-0.5">
+                  <p className="text-[11px] text-[#635B52] dark:text-[#A89F95] mt-0.5">
                     Displayed across posts, comments, chats, and community spaces.
                   </p>
                 </div>
@@ -521,7 +536,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         {activeSettingsTab === 'privacy' && (
           <GlassCard tone="cream" padding="lg" className="flex flex-col gap-4 animate-sb-in">
             <div className="flex items-center gap-2 border-b border-[#171613]/10 dark:border-[#F5EFE3]/10 pb-3">
-              <Shield className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA]" />
+              <Shield className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
               <h2 className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3]">
                 Privacy Shielding &amp; Anonymous Posting
               </h2>
@@ -531,7 +546,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <div className="flex items-center justify-between py-3.5 gap-4">
                 <div>
                   <span className="font-semibold text-[#171613] dark:text-[#F5EFE3] block">Private Account Profile</span>
-                  <span className="text-[#82796F] dark:text-[#A89F95] text-[11px] leading-relaxed">
+                  <span className="text-[#635B52] dark:text-[#A89F95] text-[11px] leading-relaxed">
                     When active, non-connected members cannot view your detailed profile or post history. The platform Admin retains safety audit traceability.
                   </span>
                 </div>
@@ -558,7 +573,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <div className="flex items-center justify-between py-3.5 gap-4">
                 <div>
                   <span className="font-semibold text-[#171613] dark:text-[#F5EFE3] block">Allow Anonymous Posts</span>
-                  <span className="text-[#82796F] dark:text-[#A89F95] text-[11px] leading-relaxed">
+                  <span className="text-[#635B52] dark:text-[#A89F95] text-[11px] leading-relaxed">
                     Publish posts masked as &quot;Anonymous Member&quot; (@anonymous). Hidden from peers, traceable internally by the Admin only for safety investigations.
                   </span>
                 </div>
@@ -585,7 +600,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <div className="flex items-center justify-between py-3.5 gap-4">
                 <div>
                   <span className="font-semibold text-[#171613] dark:text-[#F5EFE3] block">Show Live Presence Status</span>
-                  <span className="text-[#82796F] dark:text-[#A89F95] text-[11px] leading-relaxed">
+                  <span className="text-[#635B52] dark:text-[#A89F95] text-[11px] leading-relaxed">
                     Display your active status dot to friends and count toward the live online member count.
                   </span>
                 </div>
@@ -613,10 +628,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 <div className="flex items-center justify-between gap-4">
                   <div>
                     <span className="font-semibold text-[#171613] dark:text-[#F5EFE3] flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-[#C4718E] dark:text-[#E5A4BA]" />
+                      <MapPin className="w-3.5 h-3.5 text-[#9E4B68] dark:text-[#E5A4BA]" />
                       <span>Area-Based Feed Personalization (Optional)</span>
                     </span>
-                    <span className="text-[#82796F] dark:text-[#A89F95] text-[11px] leading-relaxed block mt-0.5">
+                    <span className="text-[#635B52] dark:text-[#A89F95] text-[11px] leading-relaxed block mt-0.5">
                       Optionally boost nearby campus and community posts. Only your chosen coarse area is saved — exact GPS coordinates are never collected or stored.
                     </span>
                   </div>
@@ -695,7 +710,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
             <div className="flex items-center justify-end gap-3 pt-2">
               {savedSuccess && (
-                <span className="text-xs text-[#C4718E] dark:text-[#E5A4BA] font-semibold flex items-center gap-1">
+                <span className="text-xs text-[#9E4B68] dark:text-[#E5A4BA] font-semibold flex items-center gap-1">
                   <Check className="w-3.5 h-3.5" />
                   <span>Saved</span>
                 </span>
@@ -713,7 +728,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <GlassCard tone="cream" padding="lg" className="flex flex-col gap-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#171613]/10 dark:border-[#F5EFE3]/10 pb-3">
                 <div className="flex items-center gap-2">
-                  <Smartphone className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA]" />
+                  <Smartphone className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
                   <h2 className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3]">
                     Devices &amp; Active Sessions ({sessions.length}/{sessionLimits.maxActiveDevices})
                   </h2>
@@ -756,20 +771,20 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 )}
               </div>
 
-              <div className="text-[11px] text-[#82796F] dark:text-[#A89F95] bg-[#E8DDCC]/50 dark:bg-white/5 px-3.5 py-2.5 rounded-xl leading-relaxed">
+              <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] bg-[#E8DDCC]/50 dark:bg-white/5 px-3.5 py-2.5 rounded-xl leading-relaxed">
                 Up to <strong>{sessionLimits.maxActiveDevices}</strong> concurrent devices are allowed per account. Sessions rotate silently every <strong>{sessionLimits.accessTtlMinutes}m</strong>, expire after <strong>{sessionLimits.refreshTtlDays} days</strong> of inactivity, and require fresh sign-in after <strong>{sessionLimits.maxLifetimeDays} days</strong>.
               </div>
 
               {!profile?.userId ? (
-                <div className="py-6 text-center text-xs text-[#82796F] dark:text-[#A89F95] glass-subtle rounded-xl">
+                <div className="py-6 text-center text-xs text-[#635B52] dark:text-[#A89F95] glass-subtle rounded-xl">
                   Sign in to manage active sessions and connected devices.
                 </div>
               ) : isLoadingSessions ? (
-                <div className="py-6 text-center text-xs text-[#82796F] dark:text-[#A89F95]">
+                <div className="py-6 text-center text-xs text-[#635B52] dark:text-[#A89F95]">
                   Loading active devices...
                 </div>
               ) : sessions.length === 0 ? (
-                <div className="py-6 text-center text-xs text-[#82796F] dark:text-[#A89F95] glass-subtle rounded-xl">
+                <div className="py-6 text-center text-xs text-[#635B52] dark:text-[#A89F95] glass-subtle rounded-xl">
                   No active device sessions found.
                 </div>
               ) : (
@@ -800,7 +815,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] text-[#82796F] dark:text-[#A89F95] font-mono mt-0.5 truncate">
+                          <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] font-mono mt-0.5 truncate">
                             IP {s.ipAddress} · Last active {new Date(s.lastActiveAt || s.createdAt).toLocaleString()}
                           </div>
                         </div>
@@ -840,7 +855,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <GlassCard tone="cream" padding="lg" className="flex flex-col gap-3.5 text-xs">
                 <div className="flex items-center justify-between gap-2 border-b border-[#171613]/10 dark:border-[#F5EFE3]/10 pb-3">
                   <div className="flex items-center gap-2">
-                    <Fingerprint className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA]" />
+                    <Fingerprint className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
                     <h3 className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3]">
                       Passkeys (Biometric &amp; Security Keys)
                     </h3>
@@ -850,12 +865,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   </span>
                 </div>
 
-                <p className="text-[11px] text-[#82796F] dark:text-[#A89F95] leading-relaxed">
+                <p className="text-[11px] text-[#635B52] dark:text-[#A89F95] leading-relaxed">
                   Sign in faster and recover your password without SMS or email. Schoolbackdoor stores only your public key credential metadata — biometric data never leaves your device.
                 </p>
 
                 {!webauthnSupported && (
-                  <div className="p-3 rounded-xl bg-[#E8DDCC]/60 dark:bg-white/5 text-[11px] text-[#82796F] dark:text-[#A89F95]">
+                  <div className="p-3 rounded-xl bg-[#E8DDCC]/60 dark:bg-white/5 text-[11px] text-[#635B52] dark:text-[#A89F95]">
                     Passkeys are unavailable in this browser or non-HTTPS context. You can still manage previously added passkeys below or use your password.
                   </div>
                 )}
@@ -907,7 +922,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 </form>
 
                 {passkeys.length === 0 ? (
-                  <div className="py-5 text-center text-xs text-[#82796F] dark:text-[#A89F95] glass-subtle rounded-xl">
+                  <div className="py-5 text-center text-xs text-[#635B52] dark:text-[#A89F95] glass-subtle rounded-xl">
                     No passkeys registered yet. Add one above for passwordless sign-in and Method B recovery.
                   </div>
                 ) : (
@@ -924,7 +939,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                                 {pk.backedUp ? 'Synced Passkey' : pk.deviceType === 'singleDevice' ? 'Device / Key' : 'Passkey'}
                               </span>
                             </div>
-                            <div className="text-[11px] text-[#82796F] dark:text-[#A89F95] font-mono mt-0.5">
+                            <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] font-mono mt-0.5">
                               Added {new Date(pk.createdAt).toLocaleDateString()}
                               {pk.lastUsedAt
                                 ? ` · Last used ${new Date(pk.lastUsedAt).toLocaleString()}`
@@ -1047,7 +1062,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             {profile?.userId && (
               <GlassCard tone="cream" padding="lg" className="flex flex-col gap-3.5 text-xs">
                 <div className="flex items-center gap-2 border-b border-[#171613]/10 dark:border-[#F5EFE3]/10 pb-3">
-                  <Lock className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA]" />
+                  <Lock className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
                   <h3 className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3]">
                     Password &amp; Privileged MFA
                   </h3>
@@ -1105,7 +1120,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   <div className="pt-3 border-t border-[#171613]/10 dark:border-[#F5EFE3]/10 space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 font-semibold text-[#171613] dark:text-[#F5EFE3]">
-                        <ShieldAlert className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA]" />
+                        <ShieldAlert className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
                         <span>Authenticator Two-Factor Authentication ({profile.role === 'admin' ? 'Admin' : 'Moderator'})</span>
                       </div>
                       <span className="font-mono text-[11px] uppercase px-2 py-0.5 rounded-md glass-subtle">
@@ -1136,7 +1151,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                         </GlassButton>
                       ) : (
                         <div className="p-3 rounded-xl glass-subtle space-y-2">
-                          <div className="text-[11px] text-[#82796F] dark:text-[#A89F95]">
+                          <div className="text-[11px] text-[#635B52] dark:text-[#A89F95]">
                             Add this secret to your authenticator app, then verify the 6-digit code:
                           </div>
                           <code className="font-mono font-bold block select-all text-[#171613] dark:text-[#F5EFE3]">
@@ -1219,7 +1234,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 <GlassCard tone="cream" padding="lg" className="flex flex-col gap-3.5 text-xs">
                   <div className="flex items-center justify-between gap-2 border-b border-[#171613]/10 dark:border-[#F5EFE3]/10 pb-3">
                     <div className="flex items-center gap-2">
-                      <KeyRound className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA]" />
+                      <KeyRound className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
                       <h3 className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3]">
                         Single-Use Recovery Codes
                       </h3>
@@ -1235,13 +1250,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
                   {isLegacyNoCodes ? (
                     <div className="p-3 rounded-xl bg-[#F6E2E6]/75 dark:bg-[#4A2532]/55 border border-[#D98BA5]/55 text-[11px] text-[#171613] dark:text-[#F5EFE3] leading-relaxed flex items-start gap-2">
-                      <ShieldAlert className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA] shrink-0 mt-0.5" />
+                      <ShieldAlert className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0 mt-0.5" />
                       <span>
                         <strong>Legacy account check:</strong> You have not generated single-use recovery codes yet. Generate 10 codes now so you can reset your password without email or SMS if you ever lose access.
                       </span>
                     </div>
                   ) : (
-                    <p className="text-[11px] text-[#82796F] dark:text-[#A89F95] leading-relaxed">
+                    <p className="text-[11px] text-[#635B52] dark:text-[#A89F95] leading-relaxed">
                       Existing recovery codes are stored as cryptographic hashes and cannot be viewed again. Regenerating requires re-authentication, immediately invalidates all unused codes, and shows 10 fresh single-use codes once.
                     </p>
                   )}
@@ -1344,7 +1359,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                             key={code}
                             className="px-2.5 py-1.5 rounded-lg bg-[#FFFCF7]/85 dark:bg-[#1E1C18] border border-[#171613]/8 dark:border-white/8 text-[#171613] dark:text-[#F5EFE3] flex items-center justify-between gap-1.5"
                           >
-                            <span className="text-[10px] text-[#82796F] dark:text-[#A89F95]">
+                            <span className="text-[10px] text-[#635B52] dark:text-[#A89F95]">
                               {String(idx + 1).padStart(2, '0')}
                             </span>
                             <span className="font-semibold tracking-tight select-all">{code}</span>
@@ -1392,7 +1407,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <GlassCard tone="cream" padding="lg" className="flex flex-col gap-3.5 text-xs">
                 <div className="flex items-center justify-between gap-2 border-b border-[#171613]/10 dark:border-[#F5EFE3]/10 pb-3">
                   <div className="flex items-center gap-2">
-                    <History className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA]" />
+                    <History className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
                     <h3 className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3]">
                       Recent Security Activity
                     </h3>
@@ -1415,16 +1430,16 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   </GlassButton>
                 </div>
 
-                <p className="text-[11px] text-[#82796F] dark:text-[#A89F95] leading-relaxed">
+                <p className="text-[11px] text-[#635B52] dark:text-[#A89F95] leading-relaxed">
                   Audit history of sign-ins, password changes, passkey updates, session revocations, and recovery actions on your account. Secrets, passwords, and tokens are never logged.
                 </p>
 
                 {isLoadingEvents && securityEvents.length === 0 ? (
-                  <div className="py-5 text-center text-xs text-[#82796F] dark:text-[#A89F95]">
+                  <div className="py-5 text-center text-xs text-[#635B52] dark:text-[#A89F95]">
                     Loading recent security activity...
                   </div>
                 ) : securityEvents.length === 0 ? (
-                  <div className="py-5 text-center text-xs text-[#82796F] dark:text-[#A89F95] glass-subtle rounded-xl">
+                  <div className="py-5 text-center text-xs text-[#635B52] dark:text-[#A89F95] glass-subtle rounded-xl">
                     No security activity recorded yet.
                   </div>
                 ) : (
@@ -1437,7 +1452,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                             <div
                               className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
                                 isAlert
-                                  ? 'bg-[#F6E2E6] dark:bg-[#4A2532] text-[#C4718E] dark:text-[#E5A4BA]'
+                                  ? 'bg-[#F6E2E6] dark:bg-[#4A2532] text-[#9E4B68] dark:text-[#E5A4BA]'
                                   : 'bg-[#E8DDCC]/75 dark:bg-[#2A2722] text-[#171613] dark:text-[#F5EFE3]'
                               }`}
                             >
@@ -1454,7 +1469,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                                   </span>
                                 )}
                               </div>
-                              <div className="text-[11px] text-[#82796F] dark:text-[#A89F95] font-mono mt-0.5 truncate">
+                              <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] font-mono mt-0.5 truncate">
                                 {new Date(ev.createdAt).toLocaleString()}
                                 {ev.deviceName ? ` · ${ev.deviceName}` : ''}
                                 {ev.ipAddress ? ` · ${ev.ipAddress}` : ''}
@@ -1465,7 +1480,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                             className={`px-2 py-0.5 rounded-md text-[10px] font-mono uppercase shrink-0 ${
                               isAlert
                                 ? 'bg-[#F6E2E6] dark:bg-[#4A2532] text-[#171613] dark:text-[#F5EFE3]'
-                                : 'glass-subtle text-[#82796F] dark:text-[#A89F95]'
+                                : 'glass-subtle text-[#635B52] dark:text-[#A89F95]'
                             }`}
                           >
                             {isAlert ? 'Review' : 'OK'}
@@ -1485,22 +1500,22 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           <GlassCard tone="cream" padding="lg" className="flex flex-col gap-4 animate-sb-in">
             <div className="flex items-center justify-between border-b border-[#171613]/10 dark:border-[#F5EFE3]/10 pb-3">
               <div className="flex items-center gap-2">
-                <UserMinus className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA]" />
+                <UserMinus className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
                 <h2 className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3]">
                   Restricted / Blocked Direct Communications
                 </h2>
               </div>
-              <span className="text-[11px] font-mono text-[#82796F] dark:text-[#A89F95] tabular-nums">
+              <span className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] tabular-nums">
                 {blockedUsers.length} blocked
               </span>
             </div>
 
-            <p className="text-xs text-[#82796F] dark:text-[#A89F95] leading-relaxed">
+            <p className="text-xs text-[#635B52] dark:text-[#A89F95] leading-relaxed">
               Blocked users cannot send you direct chat messages or initiate private conversations.
             </p>
 
             {isLoadingBlocks ? (
-              <div className="py-6 text-center text-xs text-[#82796F] dark:text-[#A89F95]">
+              <div className="py-6 text-center text-xs text-[#635B52] dark:text-[#A89F95]">
                 Loading blocked users...
               </div>
             ) : blockedUsers.length > 0 ? (
@@ -1517,7 +1532,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       />
                       <div className="flex flex-col">
                         <span className="font-semibold text-[#171613] dark:text-[#F5EFE3]">{b.name}</span>
-                        <span className="text-[11px] text-[#82796F] dark:text-[#A89F95]">
+                        <span className="text-[11px] text-[#635B52] dark:text-[#A89F95]">
                           {b.handle} · {b.department}
                         </span>
                       </div>
@@ -1535,7 +1550,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 ))}
               </div>
             ) : (
-              <div className="py-6 text-center text-xs text-[#82796F] dark:text-[#A89F95] glass-subtle rounded-xl">
+              <div className="py-6 text-center text-xs text-[#635B52] dark:text-[#A89F95] glass-subtle rounded-xl">
                 You haven&apos;t blocked any users.
               </div>
             )}
@@ -1547,13 +1562,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           <GlassCard tone="cream" padding="lg" className="flex flex-col gap-4 animate-sb-in">
             <div className="flex items-center justify-between gap-2 border-b border-[#171613]/10 dark:border-[#F5EFE3]/10 pb-3">
               <div className="flex items-center gap-2">
-                <Bell className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA]" />
+                <Bell className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
                 <h2 className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3]">
                   Activity &amp; Mention Notifications
                 </h2>
               </div>
               {notifSavedSuccess && (
-                <span className="text-xs text-[#C4718E] dark:text-[#E5A4BA] font-semibold flex items-center gap-1">
+                <span className="text-xs text-[#9E4B68] dark:text-[#E5A4BA] font-semibold flex items-center gap-1">
                   <Check className="w-3.5 h-3.5" />
                   <span>Saved</span>
                 </span>
@@ -1566,7 +1581,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   <span className="font-semibold text-[#171613] dark:text-[#F5EFE3] block">
                     Mentions &amp; @Tags
                   </span>
-                  <span className="text-[#82796F] dark:text-[#A89F95] text-[11px]">
+                  <span className="text-[#635B52] dark:text-[#A89F95] text-[11px]">
                     Notify when someone tags you with @username in posts, comments, replies, or chats.
                   </span>
                 </div>
@@ -1601,7 +1616,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   <span className="font-semibold text-[#171613] dark:text-[#F5EFE3] block">
                     Direct Messages &amp; Thread Replies
                   </span>
-                  <span className="text-[#82796F] dark:text-[#A89F95] text-[11px]">
+                  <span className="text-[#635B52] dark:text-[#A89F95] text-[11px]">
                     Alerts when friends message you or reply to your posts and comments.
                   </span>
                 </div>
@@ -1636,7 +1651,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   <span className="font-semibold text-[#171613] dark:text-[#F5EFE3] block">
                     Community Digest &amp; Event Alerts
                   </span>
-                  <span className="text-[#82796F] dark:text-[#A89F95] text-[11px]">
+                  <span className="text-[#635B52] dark:text-[#A89F95] text-[11px]">
                     Priority notifications for student events, community announcements, and local schedules.
                   </span>
                 </div>
@@ -1668,7 +1683,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   <span className="font-semibold text-[#171613] dark:text-[#F5EFE3] block">
                     Hostel &amp; Akure Local Updates
                   </span>
-                  <span className="text-[#82796F] dark:text-[#A89F95] text-[11px]">
+                  <span className="text-[#635B52] dark:text-[#A89F95] text-[11px]">
                     Community advisories around South Gate, Jibowu, and nearby residences.
                   </span>
                 </div>
@@ -1702,13 +1717,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         {activeSettingsTab === 'erasure' && (
           <GlassCard tone="cream" padding="lg" className="flex flex-col gap-5 animate-sb-in">
             <div className="flex items-center gap-2 border-b border-[#171613]/10 dark:border-[#F5EFE3]/10 pb-3">
-              <Trash2 className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA]" />
+              <Trash2 className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
               <h2 className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3]">
                 Data Retention, Lifecycle &amp; Right to be Forgotten (NDPA 2023)
               </h2>
             </div>
 
-            <div className="flex flex-col gap-3 text-xs leading-relaxed text-[#82796F] dark:text-[#A89F95]">
+            <div className="flex flex-col gap-3 text-xs leading-relaxed text-[#635B52] dark:text-[#A89F95]">
               <p>
                 In strict compliance with the <strong className="text-[#171613] dark:text-[#F5EFE3]">Nigeria Data Protection Act 2023 (NDPA)</strong> and privacy standards, Schoolbackdoor enforces ephemeral retention and permanent erasure rights.
               </p>
@@ -1718,7 +1733,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   <span className="font-semibold text-[#171613] dark:text-[#F5EFE3] font-mono text-[11px] uppercase">
                     72-Hour Ephemeral Lifecycle
                   </span>
-                  <span className="text-[11px] text-[#82796F] dark:text-[#A89F95]">
+                  <span className="text-[11px] text-[#635B52] dark:text-[#A89F95]">
                     All direct chat messages and standard unpinned posts automatically expire and are purged from database storage after 72 hours.
                   </span>
                 </div>
@@ -1727,7 +1742,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   <span className="font-semibold text-[#171613] dark:text-[#F5EFE3] font-mono text-[11px] uppercase">
                     Zero Orphaned Artifacts
                   </span>
-                  <span className="text-[11px] text-[#82796F] dark:text-[#A89F95]">
+                  <span className="text-[11px] text-[#635B52] dark:text-[#A89F95]">
                     When you request erasure, all personal profile records, posts, comments, chat histories, likes, and media are scrubbed with cryptographic tombstones.
                   </span>
                 </div>
@@ -1750,17 +1765,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px]">
-                <span className="text-[#82796F] dark:text-[#A89F95] font-mono uppercase">Public Store &amp; Legal Links:</span>
-                <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline font-semibold text-[#C4718E] dark:text-[#E5A4BA]">
+                <span className="text-[#635B52] dark:text-[#A89F95] font-mono uppercase">Public Store &amp; Legal Links:</span>
+                <a href="/privacy" target="_blank" rel="noopener noreferrer" className="underline font-semibold text-[#9E4B68] dark:text-[#E5A4BA]">
                   Privacy Policy
                 </a>
-                <a href="/terms" target="_blank" rel="noopener noreferrer" className="underline font-semibold text-[#C4718E] dark:text-[#E5A4BA]">
+                <a href="/terms" target="_blank" rel="noopener noreferrer" className="underline font-semibold text-[#9E4B68] dark:text-[#E5A4BA]">
                   Terms of Service
                 </a>
-                <a href="/support" target="_blank" rel="noopener noreferrer" className="underline font-semibold text-[#C4718E] dark:text-[#E5A4BA]">
+                <a href="/support" target="_blank" rel="noopener noreferrer" className="underline font-semibold text-[#9E4B68] dark:text-[#E5A4BA]">
                   Support Desk
                 </a>
-                <a href="/account-deletion" target="_blank" rel="noopener noreferrer" className="underline font-semibold text-[#C4718E] dark:text-[#E5A4BA]">
+                <a href="/account-deletion" target="_blank" rel="noopener noreferrer" className="underline font-semibold text-[#9E4B68] dark:text-[#E5A4BA]">
                   Web Account Deletion
                 </a>
               </div>
@@ -1768,7 +1783,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
             <div className="p-4 rounded-2xl border border-[#D98BA5] dark:border-[#D98BA5]/40 bg-[#F6E2E6]/65 dark:bg-[#D98BA5]/12 flex flex-col gap-3">
               <div className="flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA] shrink-0" />
+                <AlertTriangle className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0" />
                 <span className="font-serif font-bold text-sm text-[#171613] dark:text-[#F5EFE3]">
                   Permanent Account Deletion (Self-Service)
                 </span>
@@ -1779,7 +1794,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </p>
 
               {deleteError && (
-                <div className="p-2.5 rounded-xl bg-[#FFFCF7] dark:bg-[#23211C] border border-[#C4718E] text-[#171613] dark:text-[#F5EFE3] text-xs font-medium">
+                <div className="p-2.5 rounded-xl bg-[#FFFCF7] dark:bg-[#23211C] border border-[#9E4B68] text-[#171613] dark:text-[#F5EFE3] text-xs font-medium">
                   {deleteError}
                 </div>
               )}
@@ -1834,7 +1849,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <span className="font-bold text-[#171613] dark:text-[#F5EFE3]">
               {profile?.userId ? `Authenticated Session: ${profile.handle}` : 'Guest Preview Mode'}
             </span>
-            <span className="text-[11px] text-[#82796F] dark:text-[#A89F95]">
+            <span className="text-[11px] text-[#635B52] dark:text-[#A89F95]">
               100% Free Independent Social Network
             </span>
           </div>

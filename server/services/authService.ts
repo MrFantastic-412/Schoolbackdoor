@@ -689,6 +689,7 @@ export const authService = {
       const protectionActive = deletionService.isStorageProtectionActive().active;
       savedAvatar = fileService.saveAvatarImages(rawAvatarInput, userId, input.avatarThumbnailDataUrl, {
         maxBytesOverride: protectionActive ? PROTECTION_MODE_MAX_UPLOAD_BYTES : undefined,
+        deferOwnerLink: true,
       });
     }
 
@@ -774,6 +775,14 @@ export const authService = {
           savedAvatar?.avatarUrl || null,
           savedAvatar?.avatarThumbUrl || null
         );
+
+        if (savedAvatar) {
+          fileService.markMediaContext(
+            [savedAvatar.avatarUrl, savedAvatar.avatarThumbUrl],
+            'profile',
+            userId
+          );
+        }
 
         const session = this.createSession(userId, ipAddress, input.userAgent, 'password');
 

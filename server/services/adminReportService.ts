@@ -28,7 +28,7 @@ export const adminReportService = {
     let targetSnippet = '';
     if (input.target_type === 'post') {
       const post = db
-        .prepare('SELECT id, content FROM posts WHERE id = ?')
+        .prepare('SELECT id, content FROM posts WHERE id = ? AND deleted_at IS NULL')
         .get(targetId) as { id: string; content: string } | undefined;
       if (!post) {
         throw new Error('The post you are trying to report no longer exists or has expired.');
@@ -36,7 +36,7 @@ export const adminReportService = {
       targetSnippet = String(post.content || '').trim().slice(0, 80);
     } else if (input.target_type === 'comment') {
       const comment = db
-        .prepare('SELECT id, content FROM comments WHERE id = ?')
+        .prepare('SELECT id, content FROM comments WHERE id = ? AND deleted_at IS NULL')
         .get(targetId) as { id: string; content: string } | undefined;
       if (!comment) {
         throw new Error('The comment you are trying to report no longer exists.');
@@ -217,10 +217,10 @@ export const adminReportService = {
 
   getPlatformStats() {
     const usersCount = (db.prepare('SELECT COUNT(*) as c FROM users').get() as any)?.c || 0;
-    const postsCount = (db.prepare('SELECT COUNT(*) as c FROM posts').get() as any)?.c || 0;
-    const commentsCount = (db.prepare('SELECT COUNT(*) as c FROM comments').get() as any)?.c || 0;
+    const postsCount = (db.prepare('SELECT COUNT(*) as c FROM posts WHERE deleted_at IS NULL').get() as any)?.c || 0;
+    const commentsCount = (db.prepare('SELECT COUNT(*) as c FROM comments WHERE deleted_at IS NULL').get() as any)?.c || 0;
     const communitiesCount = (db.prepare('SELECT COUNT(*) as c FROM communities').get() as any)?.c || 0;
-    const messagesCount = (db.prepare('SELECT COUNT(*) as c FROM messages').get() as any)?.c || 0;
+    const messagesCount = (db.prepare('SELECT COUNT(*) as c FROM messages WHERE deleted_at IS NULL').get() as any)?.c || 0;
     const pendingReportsCount = (db.prepare("SELECT COUNT(*) as c FROM reports WHERE status = 'pending'").get() as any)?.c || 0;
 
     return {

@@ -331,9 +331,9 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
       <div className="flex flex-col">
         <div className="p-3.5 sm:p-4 flex flex-col gap-3">
           <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between gap-2 text-xs text-[#82796F] dark:text-[#A89F95] flex-wrap">
+            <div className="flex items-center justify-between gap-2 text-xs text-[#635B52] dark:text-[#A89F95] flex-wrap">
               <span className="font-semibold text-[#171613] dark:text-[#F5EFE3] flex items-center gap-1.5">
-                <Compass className="w-3.5 h-3.5 text-[#C4718E] dark:text-[#E5A4BA]" />
+                <Compass className="w-3.5 h-3.5 text-[#9E4B68] dark:text-[#E5A4BA]" />
                 <span>Interactive Campus &amp; Off-Campus Map</span>
               </span>
               <span className="text-[11px] font-mono">
@@ -360,7 +360,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                     <MapPin className="w-3.5 h-3.5" />
                   </div>
                   <div className="flex flex-col min-w-0">
-                    <span className="text-[10px] uppercase font-mono tracking-wider text-[#82796F] dark:text-[#A89F95]">
+                    <span className="text-[10px] uppercase font-mono tracking-wider text-[#635B52] dark:text-[#A89F95]">
                       {selectedSavedMatch?.isPinned
                         ? 'Pinned Saved Location'
                         : selectedSavedMatch
@@ -424,7 +424,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                     }}
                     className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer min-h-[34px] ${
                       selectedSavedMatch?.isPinned
-                        ? 'glass-pink text-[#171613] border-[#C4718E]/40'
+                        ? 'glass-pink text-[#171613] border-[#9E4B68]/40'
                         : 'glass-cream text-[#171613] dark:text-[#F5EFE3] border-[#171613]/15 dark:border-white/15 hover:bg-[#F6E2E6]'
                     }`}
                   >
@@ -435,8 +435,8 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
               </div>
 
               <div className="flex items-center gap-2 pt-1.5 border-t border-[#171613]/10 dark:border-white/10">
-                <label className="text-[11px] font-medium text-[#82796F] dark:text-[#A89F95] shrink-0 flex items-center gap-1">
-                  <Edit2 className="w-3 h-3 text-[#C4718E] dark:text-[#E5A4BA]" />
+                <label className="text-[11px] font-medium text-[#635B52] dark:text-[#A89F95] shrink-0 flex items-center gap-1">
+                  <Edit2 className="w-3 h-3 text-[#9E4B68] dark:text-[#E5A4BA]" />
                   <span>Spot Label:</span>
                 </label>
                 <input
@@ -449,7 +449,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
               </div>
 
               {selectedSpot.address && (
-                <div className="text-[11px] text-[#82796F] dark:text-[#A89F95] truncate">
+                <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] truncate">
                   {selectedSpot.address}
                 </div>
               )}
@@ -459,7 +459,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
           <div className="flex flex-col gap-2 pt-1">
             <div className="flex flex-col gap-2">
               <div className="relative">
-                <Search className="w-3.5 h-3.5 text-[#82796F] dark:text-[#A89F95] absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-[#635B52] dark:text-[#A89F95] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={search}
@@ -468,13 +468,13 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                   className="w-full pl-8 pr-8 py-2 glass-input rounded-xl text-xs text-[#171613] dark:text-[#F5EFE3]"
                 />
                 {isSearchingOnline ? (
-                  <Loader2 className="w-3.5 h-3.5 text-[#C4718E] dark:text-[#E5A4BA] animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
+                  <Loader2 className="w-3.5 h-3.5 text-[#9E4B68] dark:text-[#E5A4BA] animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
                 ) : search ? (
                   <button
                     type="button"
                     onClick={() => setSearch('')}
                     aria-label="Clear location search"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#82796F] hover:text-[#171613] dark:hover:text-[#F5EFE3] p-1 cursor-pointer"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] p-1 cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -503,7 +503,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                     className={`px-2.5 py-1.5 min-h-[34px] rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                       categoryFilter === cat.id
                         ? 'bg-[#171613] dark:bg-[#F5EFE3] text-[#F5EFE3] dark:text-[#171613] font-medium'
-                        : 'glass-subtle text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3]'
+                        : 'glass-subtle text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3]'
                     }`}
                   >
                     {cat.label}
@@ -518,14 +518,14 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                 categoryFilter === 'saved' ||
                 (categoryFilter === 'all' && filteredSavedLocations.length > 0)) && (
                 <>
-                  <div className="col-span-full pb-0.5 text-[10px] font-mono text-[#C4718E] dark:text-[#E5A4BA] uppercase tracking-wider flex items-center gap-1">
+                  <div className="col-span-full pb-0.5 text-[10px] font-mono text-[#9E4B68] dark:text-[#E5A4BA] uppercase tracking-wider flex items-center gap-1">
                     <Bookmark className="w-3 h-3" />
                     <span>
                       {categoryFilter === 'pinned' ? 'Your Pinned Locations' : 'Saved & Pinned Locations'}
                     </span>
                   </div>
                   {filteredSavedLocations.length === 0 ? (
-                    <div className="col-span-full py-4 text-center text-xs text-[#82796F] dark:text-[#A89F95]">
+                    <div className="col-span-full py-4 text-center text-xs text-[#635B52] dark:text-[#A89F95]">
                       No saved spots match your filter yet. Tap any spot on the map or search to save one.
                     </div>
                   ) : (
@@ -550,12 +550,12 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                             {saved.isPinned ? (
                               <Pin className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#D98BA5] fill-current" />
                             ) : (
-                              <Bookmark className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#C4718E]" />
+                              <Bookmark className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#9E4B68]" />
                             )}
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-1.5">
                                 <span className="text-xs font-semibold truncate">{saved.displayName}</span>
-                                <span className="text-[9px] uppercase font-mono px-1.5 py-0.5 rounded bg-[#D98BA5]/20 text-[#C4718E] dark:text-[#E5A4BA] shrink-0">
+                                <span className="text-[9px] uppercase font-mono px-1.5 py-0.5 rounded bg-[#D98BA5]/20 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0">
                                   {saved.isPinned ? 'Pinned' : 'Saved'}
                                 </span>
                               </div>
@@ -563,7 +563,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                                 className={`text-[11px] truncate mt-0.5 ${
                                   isSelected
                                     ? 'text-[#F5EFE3]/75 dark:text-[#171613]/75'
-                                    : 'text-[#82796F] dark:text-[#A89F95]'
+                                    : 'text-[#635B52] dark:text-[#A89F95]'
                                 }`}
                               >
                                 {saved.notes || saved.areaLabel || saved.description || saved.address || 'Saved spot'}
@@ -589,23 +589,23 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
               {(categoryFilter === 'recent' ||
                 (categoryFilter === 'all' && !search.trim() && filteredHistory.length > 0)) && (
                 <>
-                  <div className="col-span-full pt-1 pb-0.5 flex items-center justify-between text-[10px] font-mono text-[#82796F] dark:text-[#A89F95] uppercase tracking-wider">
+                  <div className="col-span-full pt-1 pb-0.5 flex items-center justify-between text-[10px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase tracking-wider">
                     <span className="flex items-center gap-1">
-                      <History className="w-3 h-3 text-[#C4718E] dark:text-[#E5A4BA]" />
+                      <History className="w-3 h-3 text-[#9E4B68] dark:text-[#E5A4BA]" />
                       <span>Recent Searches</span>
                     </span>
                     {searchHistory.length > 0 && (
                       <button
                         type="button"
                         onClick={() => void clearSearchHistory()}
-                        className="text-[10px] text-[#C4718E] hover:underline cursor-pointer"
+                        className="text-[10px] text-[#9E4B68] hover:underline cursor-pointer"
                       >
                         Clear History
                       </button>
                     )}
                   </div>
                   {filteredHistory.length === 0 ? (
-                    <div className="col-span-full py-4 text-center text-xs text-[#82796F] dark:text-[#A89F95]">
+                    <div className="col-span-full py-4 text-center text-xs text-[#635B52] dark:text-[#A89F95]">
                       No location searches recorded yet.
                     </div>
                   ) : (
@@ -623,12 +623,12 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                             onClick={() => handleSelectHistoryItem(hist)}
                             className="flex items-start gap-2 flex-1 min-w-0 text-left cursor-pointer"
                           >
-                            <Clock className="w-3.5 h-3.5 text-[#82796F] shrink-0 mt-0.5" />
+                            <Clock className="w-3.5 h-3.5 text-[#635B52] dark:text-[#A89F95] shrink-0 mt-0.5" />
                             <div className="min-w-0 flex-1">
                               <div className="text-xs font-semibold truncate">
                                 {hist.selectedName || hist.queryText}
                               </div>
-                              <div className="text-[10px] text-[#82796F] dark:text-[#A89F95] truncate">
+                              <div className="text-[10px] text-[#635B52] dark:text-[#A89F95] truncate">
                                 {hist.selectedAddress || hist.areaLabel || `Searched "${hist.queryText}"`}
                               </div>
                             </div>
@@ -658,7 +658,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                             >
                               <Bookmark
                                 className={`w-3.5 h-3.5 ${
-                                  savedFromHist ? 'fill-current text-[#C4718E]' : 'text-[#82796F]'
+                                  savedFromHist ? 'fill-current text-[#9E4B68]' : 'text-[#635B52] dark:text-[#A89F95]'
                                 }`}
                               />
                             </button>
@@ -668,7 +668,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                             type="button"
                             onClick={() => void removeSearchHistoryItem(hist.id)}
                             title="Remove from history"
-                            className="p-1 rounded-lg text-[#82796F] hover:text-[#171613] dark:hover:text-[#F5EFE3] shrink-0 cursor-pointer"
+                            className="p-1 rounded-lg text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] shrink-0 cursor-pointer"
                           >
                             <X className="w-3 h-3" />
                           </button>
@@ -682,8 +682,8 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
               {/* Nominatim Search Results with Inline Save */}
               {onlineResults.length > 0 && categoryFilter !== 'recent' && (
                 <>
-                  <div className="col-span-full pt-1 pb-0.5 text-[10px] font-mono text-[#82796F] dark:text-[#A89F95] uppercase tracking-wider flex items-center gap-1">
-                    <Globe className="w-3 h-3 text-[#C4718E] dark:text-[#E5A4BA]" />
+                  <div className="col-span-full pt-1 pb-0.5 text-[10px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase tracking-wider flex items-center gap-1">
+                    <Globe className="w-3 h-3 text-[#9E4B68] dark:text-[#E5A4BA]" />
                     <span>OpenStreetMap Search Results</span>
                   </div>
                   {onlineResults.map((spot) => {
@@ -709,7 +709,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                         >
                           <MapPin
                             className={`w-4 h-4 shrink-0 mt-0.5 ${
-                              isSelected ? 'text-[#D98BA5]' : 'text-[#82796F]'
+                              isSelected ? 'text-[#D98BA5]' : 'text-[#635B52] dark:text-[#A89F95]'
                             }`}
                           />
                           <div className="min-w-0 flex-1">
@@ -718,7 +718,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                               className={`text-[11px] truncate mt-0.5 ${
                                 isSelected
                                   ? 'text-[#F5EFE3]/70 dark:text-[#171613]/70'
-                                  : 'text-[#82796F] dark:text-[#A89F95]'
+                                  : 'text-[#635B52] dark:text-[#A89F95]'
                               }`}
                             >
                               {spot.description}
@@ -759,8 +759,8 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
               {filteredLocalSpots.length > 0 && (
                 <>
                   {(categoryFilter === 'all' || onlineResults.length > 0) && (
-                    <div className="col-span-full pt-1 pb-0.5 text-[10px] font-mono text-[#82796F] dark:text-[#A89F95] uppercase tracking-wider flex items-center gap-1">
-                      <MapPin className="w-3 h-3 text-[#C4718E] dark:text-[#E5A4BA]" />
+                    <div className="col-span-full pt-1 pb-0.5 text-[10px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase tracking-wider flex items-center gap-1">
+                      <MapPin className="w-3 h-3 text-[#9E4B68] dark:text-[#E5A4BA]" />
                       <span>Campus &amp; Off-Campus Landmarks</span>
                     </div>
                   )}
@@ -787,22 +787,22 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                           <MapPin
                             className={`w-4 h-4 shrink-0 mt-0.5 ${
                               isSelected
-                                ? 'text-[#D98BA5] dark:text-[#C4718E]'
-                                : 'text-[#82796F] dark:text-[#A89F95]'
+                                ? 'text-[#D98BA5] dark:text-[#9E4B68]'
+                                : 'text-[#635B52] dark:text-[#A89F95]'
                             }`}
                           />
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center justify-between gap-1">
                               <span className="text-xs font-semibold truncate">{spot.name}</span>
                               {isSelected && (
-                                <Check className="w-3.5 h-3.5 text-[#D98BA5] dark:text-[#C4718E] shrink-0" />
+                                <Check className="w-3.5 h-3.5 text-[#D98BA5] dark:text-[#9E4B68] shrink-0" />
                               )}
                             </div>
                             <p
                               className={`text-[11px] truncate mt-0.5 ${
                                 isSelected
                                   ? 'text-[#F5EFE3]/70 dark:text-[#171613]/70'
-                                  : 'text-[#82796F] dark:text-[#A89F95]'
+                                  : 'text-[#635B52] dark:text-[#A89F95]'
                               }`}
                             >
                               {spot.description}
@@ -850,13 +850,13 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
             <button
               type="button"
               onClick={handleRemove}
-              className="inline-flex items-center gap-1.5 text-xs text-[#C4718E] dark:text-[#E5A4BA] hover:text-[#171613] dark:hover:text-[#F5EFE3] font-semibold cursor-pointer min-h-[36px]"
+              className="inline-flex items-center gap-1.5 text-xs text-[#9E4B68] dark:text-[#E5A4BA] hover:text-[#171613] dark:hover:text-[#F5EFE3] font-semibold cursor-pointer min-h-[36px]"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Remove Location</span>
             </button>
           ) : (
-            <div className="text-[11px] text-[#82796F] dark:text-[#A89F95]">
+            <div className="text-[11px] text-[#635B52] dark:text-[#A89F95]">
               {savedAsLocations.length} saved · Attaching automatically pins spot
             </div>
           )}

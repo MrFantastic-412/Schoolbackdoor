@@ -1144,7 +1144,15 @@ apiRouter.post('/posts', requireAuth, requireNotRestricted, requireTermsAccepted
     }
     res.status(201).json(post);
   } catch (err: any) {
-    const fallbackStatus = String(err?.message || '').includes('Only administrators') ? 403 : 400;
+    const msg = String(err?.message || '');
+    const fallbackStatus =
+      msg.includes('Only administrators') ||
+      msg.includes('must be a member') ||
+      msg.includes('disabled by community')
+        ? 403
+        : msg.includes('not found')
+        ? 404
+        : 400;
     sendApiMediaError(res, err, fallbackStatus);
   }
 });
@@ -1201,6 +1209,31 @@ apiRouter.post('/posts/:id/repost', requireAuth, (req: Request, res: Response) =
     const msg = String(err?.message || '');
     const status = msg.includes('block') || msg.includes('privacy') || msg.includes('Permission denied') ? 403 : 400;
     res.status(status).json({ error: msg });
+  }
+});
+
+apiRouter.post('/posts/:id/save', requireAuth, (req: Request, res: Response) => {
+  try {
+    const result = postService.toggleSavePost(req.params.id, req.user!.id);
+    res.json(result);
+  } catch (err: any) {
+    const msg = String(err?.message || '');
+    const status = msg.includes('block') || msg.includes('privacy') || msg.includes('Permission denied')
+      ? 403
+      : msg.includes('not found') || msg.includes('expired')
+      ? 404
+      : 400;
+    res.status(status).json({ error: msg });
+  }
+});
+
+apiRouter.get('/me/saved-posts', requireAuth, (req: Request, res: Response) => {
+  try {
+    const limit = req.query.limit ? Number(req.query.limit) : 50;
+    const saved = postService.getSavedPosts(req.user!.id, req.user!.role, limit);
+    res.json(saved);
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Unable to load saved posts.' });
   }
 });
 
@@ -1867,13 +1900,13 @@ apiRouter.get('/uploads/:filename', (req: Request, res: Response) => {
     res.status(404).json({ error: 'File not found or expired after 72 hours.' });
     return;
   }
-  if (policy.isPrivateChatMedia) {
+  if (policy.isPrivateChatMedia || policy.isPrivateScope) {
     if (!req.user || !req.sessionTokenHash) {
-      res.status(401).json({ error: 'Authentication required to view private chat attachments.' });
+      res.status(401).json({ error: 'Authentication required to view private media attachments.' });
       return;
     }
     if (!fileService.canUserAccessFile(policy, req.user.id, req.user.role)) {
-      res.status(403).json({ error: 'Forbidden. Only conversation participants may access private chat media.' });
+      res.status(403).json({ error: 'Forbidden. You do not have permission to access this private attachment.' });
       return;
     }
   }
@@ -1886,7 +1919,7 @@ apiRouter.get('/uploads/:filename', (req: Request, res: Response) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
 
-  if (policy.isPrivateChatMedia) {
+  if (policy.isPrivateChatMedia || policy.isPrivateScope) {
     res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
     res.setHeader('CDN-Cache-Control', 'no-store');
   } else if (policy.isAvatar) {

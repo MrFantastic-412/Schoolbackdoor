@@ -30,7 +30,7 @@ export const MentionText: React.FC<MentionTextProps> = ({
         const pillStyles =
           bubbleTone === 'dark'
             ? 'text-[#F0B4C7] hover:text-[#FFFCF7] bg-[#D98BA5]/18 hover:bg-[#D98BA5]/30 underline decoration-[#D98BA5]/55 underline-offset-2'
-            : 'text-[#C4718E] dark:text-[#E5A4BA] hover:text-[#171613] dark:hover:text-[#FFFCF7] bg-[#F6E2E6]/65 dark:bg-[#D98BA5]/16 hover:bg-[#F6E2E6] dark:hover:bg-[#D98BA5]/28';
+            : 'text-[#9E4B68] dark:text-[#E5A4BA] hover:text-[#171613] dark:hover:text-[#FFFCF7] bg-[#F6E2E6]/65 dark:bg-[#D98BA5]/16 hover:bg-[#F6E2E6] dark:hover:bg-[#D98BA5]/28';
 
         if (!onMentionClick) {
           return (

@@ -99,7 +99,7 @@ export function snapCoordsToArea(lat: number, lng: number): CampusAreaOption | n
   return best && bestDist <= 30 ? best : null;
 }
 
-export function getAreaShortLabel(areaKey?: string | null): string | null {
+function getAreaShortLabel(areaKey?: string | null): string | null {
   if (!areaKey) return null;
   const found = CAMPUS_AREA_OPTIONS.find((a) => a.key === areaKey);
   return found ? found.shortLabel : null;

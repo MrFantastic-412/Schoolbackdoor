@@ -7,6 +7,7 @@ import {
   Lock,
   MapPin,
   MessageSquare,
+  RefreshCw,
   ShieldCheck,
   UserCheck,
   UserPlus,
@@ -28,6 +29,7 @@ interface UserProfileModalProps {
   onClose: () => void;
   onMessageUser: (targetUserId: string) => void;
   onViewUserProfile?: (targetUserId: string) => void;
+  onOpenPost?: (postId: string) => void;
   onRequireAuth: () => void;
   onNotify?: (message: string) => void;
 }
@@ -47,12 +49,14 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   onClose,
   onMessageUser,
   onViewUserProfile,
+  onOpenPost,
   onRequireAuth,
   onNotify,
 }) => {
   const [profile, setProfile] = useState<StudentProfile | null>(null);
   const [posts, setPosts] = useState<Post[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isBusyAction, setIsBusyAction] = useState(false);
   const [isReportOpen, setIsReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState(REPORT_REASONS[0]);
@@ -66,15 +70,20 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
   const loadUser = useCallback(async (uid: string) => {
     setIsLoading(true);
+    setLoadError(null);
     setIsReportOpen(false);
     setHasReported(false);
     try {
       const [p, userPosts] = await Promise.all([
         api.getPublicProfile(uid),
-        api.getUserPosts(uid, 15),
+        api.getUserPosts(uid, 15).catch(() => []),
       ]);
       setProfile(p);
       setPosts(userPosts || []);
+    } catch (err: any) {
+      setProfile(null);
+      setPosts([]);
+      setLoadError(err?.message || 'Unable to load student profile.');
     } finally {
       setIsLoading(false);
     }
@@ -86,6 +95,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     } else {
       setProfile(null);
       setPosts([]);
+      setLoadError(null);
     }
   }, [userId, loadUser]);
 
@@ -193,9 +203,25 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       subtitle={profile ? `${profile.handle} · Independent Student Profile` : 'Loading profile...'}
     >
       <div className="p-4 sm:p-6 space-y-4">
-        {isLoading || !profile ? (
-          <div className="py-12 text-center text-xs text-[#82796F] dark:text-[#A89F95]">
-            {isLoading ? 'Loading profile details...' : 'Profile could not be found.'}
+        {isLoading ? (
+          <div className="py-12 text-center text-xs text-[#635B52] dark:text-[#A89F95]">
+            Loading profile details...
+          </div>
+        ) : loadError ? (
+          <div className="py-10 text-center space-y-3 text-xs">
+            <p className="text-[#9E4B68] dark:text-[#E5A4BA]">{loadError}</p>
+            <GlassButton
+              variant="black"
+              size="sm"
+              onClick={() => userId && loadUser(userId)}
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Retry</span>
+            </GlassButton>
+          </div>
+        ) : !profile ? (
+          <div className="py-12 text-center text-xs text-[#635B52] dark:text-[#A89F95]">
+            Profile could not be found.
           </div>
         ) : (
           <>
@@ -226,7 +252,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                         </span>
                       )}
                     </div>
-                    <div className="text-xs text-[#82796F] dark:text-[#A89F95] font-mono">
+                    <div className="text-xs text-[#635B52] dark:text-[#A89F95] font-mono">
                       {profile.handle}
                     </div>
                     <div className="text-xs text-[#171613]/80 dark:text-[#F5EFE3]/80 mt-0.5">
@@ -248,7 +274,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                         >
                           {profile.isConnected ? (
                             <>
-                              <UserCheck className="w-3.5 h-3.5 text-[#C4718E] dark:text-[#E5A4BA]" />
+                              <UserCheck className="w-3.5 h-3.5 text-[#9E4B68] dark:text-[#E5A4BA]" />
                               <span>Connected</span>
                             </>
                           ) : (
@@ -287,10 +313,10 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 </p>
               )}
 
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-[#82796F] dark:text-[#A89F95]">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-[#635B52] dark:text-[#A89F95]">
                 {profile.hallOfResidence && profile.hallOfResidence !== 'Private' && (
                   <span className="inline-flex items-center gap-1">
-                    <MapPin className="w-3.5 h-3.5 text-[#C4718E] dark:text-[#E5A4BA]" />
+                    <MapPin className="w-3.5 h-3.5 text-[#9E4B68] dark:text-[#E5A4BA]" />
                     <span>{profile.hallOfResidence}</span>
                   </span>
                 )}
@@ -302,25 +328,25 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   <div className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3] tabular-nums">
                     {profile.postsCount ?? posts.length}
                   </div>
-                  <div className="text-[10px] text-[#82796F] dark:text-[#A89F95]">Posts</div>
+                  <div className="text-[10px] text-[#635B52] dark:text-[#A89F95]">Posts</div>
                 </div>
                 <div className="p-2 rounded-xl bg-[#FFFCF7]/70 dark:bg-white/5">
                   <div className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3] tabular-nums">
                     {profile.followersCount ?? 0}
                   </div>
-                  <div className="text-[10px] text-[#82796F] dark:text-[#A89F95]">Followers</div>
+                  <div className="text-[10px] text-[#635B52] dark:text-[#A89F95]">Followers</div>
                 </div>
                 <div className="p-2 rounded-xl bg-[#FFFCF7]/70 dark:bg-white/5">
                   <div className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3] tabular-nums">
                     {profile.followingCount ?? 0}
                   </div>
-                  <div className="text-[10px] text-[#82796F] dark:text-[#A89F95]">Following</div>
+                  <div className="text-[10px] text-[#635B52] dark:text-[#A89F95]">Following</div>
                 </div>
                 <div className="p-2 rounded-xl bg-[#FFFCF7]/70 dark:bg-white/5">
                   <div className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3] tabular-nums">
                     {profile.guildsCount ?? 0}
                   </div>
-                  <div className="text-[10px] text-[#82796F] dark:text-[#A89F95]">Communities</div>
+                  <div className="text-[10px] text-[#635B52] dark:text-[#A89F95]">Communities</div>
                 </div>
               </div>
 
@@ -330,7 +356,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                     type="button"
                     disabled={isBusyAction}
                     onClick={handleBlockToggle}
-                    className="inline-flex items-center gap-1.5 text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer min-h-[36px]"
+                    className="inline-flex items-center gap-1.5 text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer min-h-[36px]"
                   >
                     <Ban className="w-3.5 h-3.5" />
                     <span>{profile.isBlocked ? 'Unblock user' : 'Block user'}</span>
@@ -343,12 +369,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                       triggerHaptic('tap');
                       setIsReportOpen((v) => !v);
                     }}
-                    className="inline-flex items-center gap-1.5 text-[#82796F] dark:text-[#A89F95] hover:text-[#C4718E] dark:hover:text-[#E5A4BA] cursor-pointer disabled:opacity-60 min-h-[36px]"
+                    className="inline-flex items-center gap-1.5 text-[#635B52] dark:text-[#A89F95] hover:text-[#9E4B68] dark:hover:text-[#E5A4BA] cursor-pointer disabled:opacity-60 min-h-[36px]"
                   >
                     {hasReported ? (
                       <>
-                        <Check className="w-3.5 h-3.5 text-[#C4718E] dark:text-[#E5A4BA]" />
-                        <span className="text-[#C4718E] dark:text-[#E5A4BA]">Reported</span>
+                        <Check className="w-3.5 h-3.5 text-[#9E4B68] dark:text-[#E5A4BA]" />
+                        <span className="text-[#9E4B68] dark:text-[#E5A4BA]">Reported</span>
                       </>
                     ) : (
                       <>
@@ -367,7 +393,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 className="p-4 rounded-2xl glass-subtle space-y-3 border border-[#D98BA5]/40"
               >
                 <div className="flex items-center gap-2 text-xs font-semibold text-[#171613] dark:text-[#F5EFE3]">
-                  <AlertTriangle className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA]" />
+                  <AlertTriangle className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
                   <span>Report {profile.handle} to Platform Admin</span>
                 </div>
                 <select
@@ -400,16 +426,16 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             )}
 
             {profile.isBlockedEitherWay ? (
-              <GlassCard tone="subtle" padding="md" className="text-center text-xs text-[#82796F] dark:text-[#A89F95]">
+              <GlassCard tone="subtle" padding="md" className="text-center text-xs text-[#635B52] dark:text-[#A89F95]">
                 Interactions between you and this account are restricted due to an active block.
               </GlassCard>
             ) : isPrivateLocked ? (
               <GlassCard tone="subtle" padding="md" className="text-center space-y-2">
-                <Lock className="w-5 h-5 text-[#82796F] dark:text-[#A89F95] mx-auto" />
+                <Lock className="w-5 h-5 text-[#635B52] dark:text-[#A89F95] mx-auto" />
                 <div className="font-serif font-bold text-sm text-[#171613] dark:text-[#F5EFE3]">
                   This account is private
                 </div>
-                <p className="text-xs text-[#82796F] dark:text-[#A89F95]">
+                <p className="text-xs text-[#635B52] dark:text-[#A89F95]">
                   Connect with {profile.handle} to view their recent 72-hour posts and updates.
                 </p>
               </GlassCard>
@@ -417,30 +443,44 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               <div className="space-y-3">
                 <div className="flex items-center justify-between text-xs font-semibold text-[#171613] dark:text-[#F5EFE3]">
                   <span className="inline-flex items-center gap-1.5">
-                    <Users className="w-3.5 h-3.5 text-[#C4718E] dark:text-[#E5A4BA]" />
+                    <Users className="w-3.5 h-3.5 text-[#9E4B68] dark:text-[#E5A4BA]" />
                     <span>Recent Public Posts (72h Window)</span>
                   </span>
-                  <span className="text-[11px] font-mono text-[#82796F] dark:text-[#A89F95]">{posts.length}</span>
+                  <span className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95]">{posts.length}</span>
                 </div>
 
                 {posts.length === 0 ? (
-                  <GlassCard tone="subtle" padding="md" className="text-center text-xs text-[#82796F] dark:text-[#A89F95]">
+                  <GlassCard tone="subtle" padding="md" className="text-center text-xs text-[#635B52] dark:text-[#A89F95]">
                     No active public posts in the last 72 hours.
                   </GlassCard>
                 ) : (
                   <div className="space-y-2.5">
                     {posts.map((post) => (
                       <GlassCard key={post.id} tone="subtle" padding="sm" className="space-y-2">
-                        <div className="flex items-center justify-between text-[11px] text-[#82796F] dark:text-[#A89F95]">
+                        <div className="flex items-center justify-between text-[11px] text-[#635B52] dark:text-[#A89F95]">
                           <span className="font-mono">
                             {post.timestamp}
                             {post.isEdited ? ' · (edited)' : ''}
                           </span>
-                          {post.schoolTag && (
-                            <span className="px-2 py-0.5 rounded-md bg-[#F6E2E6] dark:bg-[#4A2532]/75 text-[#171613] dark:text-[#F5EFE3] font-semibold text-[10px]">
-                              {post.schoolTag}
-                            </span>
-                          )}
+                          <div className="flex items-center gap-2">
+                            {post.schoolTag && (
+                              <span className="px-2 py-0.5 rounded-md bg-[#F6E2E6] dark:bg-[#4A2532]/75 text-[#171613] dark:text-[#F5EFE3] font-semibold text-[10px]">
+                                {post.schoolTag}
+                              </span>
+                            )}
+                            {onOpenPost && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  triggerHaptic('tap');
+                                  onOpenPost(post.id);
+                                }}
+                                className="text-[11px] font-semibold text-[#9E4B68] dark:text-[#E5A4BA] hover:underline cursor-pointer"
+                              >
+                                View in Feed
+                              </button>
+                            )}
+                          </div>
                         </div>
                         <p className="text-xs sm:text-sm text-[#171613] dark:text-[#F5EFE3]/90 leading-relaxed break-words whitespace-pre-wrap">
                           <MentionText

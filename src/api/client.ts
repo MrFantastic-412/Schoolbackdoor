@@ -788,17 +788,13 @@ export const api = {
   },
 
   async searchUsers(query = '', limit = 20): Promise<UserSearchResult[]> {
-    try {
-      const params = new URLSearchParams();
-      if (query.trim()) params.set('q', query.trim());
-      params.set('limit', String(limit));
-      const res = await fetch(`${API_BASE}/users/search?${params.toString()}`, {
-        headers: getAuthHeaders(),
-      });
-      return parseJsonOrFallback(res, []);
-    } catch {
-      return [];
-    }
+    const params = new URLSearchParams();
+    if (query.trim()) params.set('q', query.trim());
+    params.set('limit', String(limit));
+    const res = await fetch(`${API_BASE}/users/search?${params.toString()}`, {
+      headers: getAuthHeaders(),
+    });
+    return parseJsonOrThrow(res, 'Unable to search students right now.');
   },
 
   async getMentionCandidates(options: {
@@ -823,12 +819,11 @@ export const api = {
   },
 
   async getPublicProfile(userId: string): Promise<StudentProfile | null> {
-    try {
-      const res = await fetch(`${API_BASE}/users/${userId}/profile`, { headers: getAuthHeaders() });
-      return parseJsonOrFallback(res, null);
-    } catch {
-      return null;
-    }
+    const res = await fetch(`${API_BASE}/users/${encodeURIComponent(userId)}/profile`, {
+      headers: getAuthHeaders(),
+    });
+    if (res.status === 404) return null;
+    return parseJsonOrThrow(res, 'Unable to load student profile.');
   },
 
   async toggleConnectUser(targetUserId: string): Promise<{ isConnected: boolean; followersCount: number }> {
@@ -841,14 +836,10 @@ export const api = {
   },
 
   async getUserPosts(userId: string, limit = 20): Promise<Post[]> {
-    try {
-      const res = await fetch(`${API_BASE}/users/${userId}/posts?limit=${limit}`, {
-        headers: getAuthHeaders(),
-      });
-      return parseJsonOrFallback(res, []);
-    } catch {
-      return [];
-    }
+    const res = await fetch(`${API_BASE}/users/${encodeURIComponent(userId)}/posts?limit=${limit}`, {
+      headers: getAuthHeaders(),
+    });
+    return parseJsonOrThrow(res, 'Unable to load user posts.');
   },
 
   async updateProfile(
@@ -945,12 +936,8 @@ export const api = {
 
   // --- Blocking & Privacy ---
   async getBlockedUsers(): Promise<BlockedUser[]> {
-    try {
-      const res = await fetch(`${API_BASE}/me/blocks`, { headers: getAuthHeaders() });
-      return parseJsonOrFallback(res, []);
-    } catch {
-      return [];
-    }
+    const res = await fetch(`${API_BASE}/me/blocks`, { headers: getAuthHeaders() });
+    return parseJsonOrThrow(res, 'Unable to load blocked users.');
   },
 
   async blockUser(targetUserId: string) {
@@ -1104,6 +1091,9 @@ export const api = {
       allowMultiple?: boolean;
     };
     is_anonymous?: boolean;
+    community_id?: string;
+    is_announcement?: boolean;
+    announcement_urgency?: 'normal' | 'high';
   }): Promise<Post | null> {
     const res = await fetch(`${API_BASE}/posts`, {
       method: 'POST',
@@ -1140,6 +1130,21 @@ export const api = {
     });
     const result = await parseJsonOrThrow<any>(res, 'Unable to repost right now.');
     return result;
+  },
+
+  async toggleSavePost(postId: string): Promise<{ postId: string; isSaved: boolean }> {
+    const res = await fetch(`${API_BASE}/posts/${encodeURIComponent(postId)}/save`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+    });
+    return parseJsonOrThrow(res, 'Unable to update bookmark right now.');
+  },
+
+  async getSavedPosts(limit = 50): Promise<Post[]> {
+    const res = await fetch(`${API_BASE}/me/saved-posts?limit=${limit}`, {
+      headers: getAuthHeaders(),
+    });
+    return parseJsonOrThrow(res, 'Unable to load saved posts.');
   },
 
   async editPost(postId: string, content: string): Promise<Post> {
@@ -1192,39 +1197,29 @@ export const api = {
 
   // --- Chats & Messaging ---
   async getChats(): Promise<Conversation[]> {
-    try {
-      const res = await fetch(`${API_BASE}/chats`, { headers: getAuthHeaders() });
-      return parseJsonOrFallback(res, []);
-    } catch {
-      return [];
-    }
+    const res = await fetch(`${API_BASE}/chats`, { headers: getAuthHeaders() });
+    return parseJsonOrThrow(res, 'Unable to load conversations.');
   },
 
   async getChatMessages(chatId: string): Promise<Message[]> {
-    try {
-      const res = await fetch(`${API_BASE}/chats/${chatId}/messages`, { headers: getAuthHeaders() });
-      return parseJsonOrFallback(res, []);
-    } catch {
-      return [];
-    }
+    const res = await fetch(`${API_BASE}/chats/${encodeURIComponent(chatId)}/messages`, {
+      headers: getAuthHeaders(),
+    });
+    return parseJsonOrThrow(res, 'Unable to load chat messages.');
   },
 
   async getChatMessagesPaginated(
     chatId: string,
     options: { limit?: number; offset?: number } = {}
   ): Promise<{ messages: Message[]; total: number; hasMore: boolean; nextOffset: number }> {
-    try {
-      const params = new URLSearchParams();
-      params.set('paginated', '1');
-      params.set('limit', String(options.limit ?? 60));
-      params.set('offset', String(options.offset ?? 0));
-      const res = await fetch(`${API_BASE}/chats/${chatId}/messages?${params.toString()}`, {
-        headers: getAuthHeaders(),
-      });
-      return parseJsonOrFallback(res, { messages: [], total: 0, hasMore: false, nextOffset: 0 });
-    } catch {
-      return { messages: [], total: 0, hasMore: false, nextOffset: 0 };
-    }
+    const params = new URLSearchParams();
+    params.set('paginated', '1');
+    params.set('limit', String(options.limit ?? 60));
+    params.set('offset', String(options.offset ?? 0));
+    const res = await fetch(`${API_BASE}/chats/${encodeURIComponent(chatId)}/messages?${params.toString()}`, {
+      headers: getAuthHeaders(),
+    });
+    return parseJsonOrThrow(res, 'Unable to load earlier messages.');
   },
 
   async sendMessage(
@@ -1275,14 +1270,10 @@ export const api = {
   },
 
   async searchEligibleChatPartners(query = ''): Promise<any[]> {
-    try {
-      const res = await fetch(`${API_BASE}/chats/eligible-users?q=${encodeURIComponent(query)}`, {
-        headers: getAuthHeaders(),
-      });
-      return parseJsonOrFallback(res, []);
-    } catch {
-      return [];
-    }
+    const res = await fetch(`${API_BASE}/chats/eligible-users?q=${encodeURIComponent(query)}`, {
+      headers: getAuthHeaders(),
+    });
+    return parseJsonOrThrow(res, 'Unable to search students.');
   },
 
   async purgeExpiredMessages(): Promise<{ purgedCount: number }> {
@@ -1318,6 +1309,7 @@ export const api = {
     onPresenceUpdate?: (summary: PresenceSummary) => void;
     onConfigUpdated?: (config: PlatformConfig) => void;
     onAdminReport?: (report: AdminReport) => void;
+    onReconnected?: () => void;
   }): () => void {
     const clientId = getOrCreateTabClientId();
     let eventSource: EventSource | null = null;
@@ -1328,6 +1320,8 @@ export const api = {
     let usePollingFallback = false;
     let pollIntervalMs = 4500;
     let isPollPrimed = false;
+    let hadDisconnect = false;
+    let isPollConnected = false;
     const seenNotificationIds = new Set<string>();
     const readNotificationIds = new Set<string>();
     const seenMessageIds = new Set<string>();
@@ -1347,6 +1341,14 @@ export const api = {
         if (res.ok) {
           const { isJson, data } = await readJsonSafely<any>(res);
           if (isJson && data) {
+            if (hadDisconnect || !isPollConnected) {
+              const wasDisconnected = hadDisconnect;
+              hadDisconnect = false;
+              isPollConnected = true;
+              if (wasDisconnected) {
+                handlers.onReconnected?.();
+              }
+            }
             if (data.presence) handlers.onPresenceUpdate?.(data.presence);
             if (data.config) handlers.onConfigUpdated?.(data.config);
 
@@ -1397,9 +1399,14 @@ export const api = {
 
             isPollPrimed = true;
           }
+        } else {
+          hadDisconnect = true;
+          isPollConnected = false;
         }
       } catch {
         // Silent transient poll failure; retry next interval
+        hadDisconnect = true;
+        isPollConnected = false;
       } finally {
         if (!isClosed) {
           pollTimeout = setTimeout(runPollCycle, pollIntervalMs);
@@ -1448,6 +1455,7 @@ export const api = {
               }
             } else if (ticketRes.status === 404 || ticketRes.status >= 500 || (!isJson && !ticketRes.ok)) {
               consecutiveSseErrors += 1;
+              hadDisconnect = true;
               if (consecutiveSseErrors >= 2) {
                 startPollingFallback();
                 return;
@@ -1455,6 +1463,7 @@ export const api = {
             }
           } catch {
             // Fall back to anonymous SSE or polling below
+            hadDisconnect = true;
           }
         }
 
@@ -1469,6 +1478,10 @@ export const api = {
 
         eventSource.onopen = () => {
           consecutiveSseErrors = 0;
+          if (hadDisconnect) {
+            hadDisconnect = false;
+            handlers.onReconnected?.();
+          }
         };
 
         eventSource.addEventListener('realtime:fallback', (e) => {
@@ -1570,6 +1583,7 @@ export const api = {
             eventSource = null;
           }
           if (isClosed) return;
+          hadDisconnect = true;
           consecutiveSseErrors += 1;
           if (consecutiveSseErrors >= 2) {
             startPollingFallback();
@@ -1580,6 +1594,7 @@ export const api = {
       } catch (err) {
         console.warn('[SSE] Failed initializing EventSource:', err);
         if (!isClosed) {
+          hadDisconnect = true;
           consecutiveSseErrors += 1;
           if (consecutiveSseErrors >= 2) {
             startPollingFallback();
@@ -1658,21 +1673,16 @@ export const api = {
 
   // --- Communities & Guilds ---
   async getCommunities(): Promise<Community[]> {
-    try {
-      const res = await fetch(`${API_BASE}/communities`, { headers: getAuthHeaders() });
-      return parseJsonOrFallback(res, []);
-    } catch {
-      return [];
-    }
+    const res = await fetch(`${API_BASE}/communities`, { headers: getAuthHeaders() });
+    return parseJsonOrThrow(res, 'Unable to load communities.');
   },
 
   async getCommunity(id: string): Promise<Community | null> {
-    try {
-      const res = await fetch(`${API_BASE}/communities/${id}`, { headers: getAuthHeaders() });
-      return parseJsonOrFallback(res, null);
-    } catch {
-      return null;
-    }
+    const res = await fetch(`${API_BASE}/communities/${encodeURIComponent(id)}`, {
+      headers: getAuthHeaders(),
+    });
+    if (res.status === 404) return null;
+    return parseJsonOrThrow(res, 'Unable to load community.');
   },
 
   async createCommunity(data: {
@@ -1720,32 +1730,27 @@ export const api = {
   },
 
   async getCommunityMembers(communityId: string): Promise<CommunityMember[]> {
-    try {
-      const res = await fetch(`${API_BASE}/communities/${communityId}/members`, {
-        headers: getAuthHeaders(),
-      });
-      return parseJsonOrFallback(res, []);
-    } catch {
-      return [];
-    }
+    const res = await fetch(`${API_BASE}/communities/${encodeURIComponent(communityId)}/members`, {
+      headers: getAuthHeaders(),
+    });
+    return parseJsonOrThrow(res, 'Unable to load community members.');
   },
 
   async getCommunityMembersPaginated(
     communityId: string,
     options: { limit?: number; offset?: number } = {}
   ): Promise<{ members: CommunityMember[]; total: number; hasMore: boolean; nextOffset: number }> {
-    try {
-      const params = new URLSearchParams();
-      params.set('paginated', '1');
-      params.set('limit', String(options.limit ?? 50));
-      params.set('offset', String(options.offset ?? 0));
-      const res = await fetch(`${API_BASE}/communities/${communityId}/members?${params.toString()}`, {
+    const params = new URLSearchParams();
+    params.set('paginated', '1');
+    params.set('limit', String(options.limit ?? 50));
+    params.set('offset', String(options.offset ?? 0));
+    const res = await fetch(
+      `${API_BASE}/communities/${encodeURIComponent(communityId)}/members?${params.toString()}`,
+      {
         headers: getAuthHeaders(),
-      });
-      return parseJsonOrFallback(res, { members: [], total: 0, hasMore: false, nextOffset: 0 });
-    } catch {
-      return { members: [], total: 0, hasMore: false, nextOffset: 0 };
-    }
+      }
+    );
+    return parseJsonOrThrow(res, 'Unable to load community members.');
   },
 
   async updateCommunityMemberRole(
@@ -1772,14 +1777,10 @@ export const api = {
   },
 
   async getCommunityPosts(communityId: string): Promise<Post[]> {
-    try {
-      const res = await fetch(`${API_BASE}/communities/${communityId}/posts`, {
-        headers: getAuthHeaders(),
-      });
-      return parseJsonOrFallback(res, []);
-    } catch {
-      return [];
-    }
+    const res = await fetch(`${API_BASE}/communities/${encodeURIComponent(communityId)}/posts`, {
+      headers: getAuthHeaders(),
+    });
+    return parseJsonOrThrow(res, 'Unable to load community posts.');
   },
 
   async getCommunityPostsPaginated(
@@ -1888,22 +1889,14 @@ export const api = {
 
   // --- Stage 8 Administration & Security Client Methods ---
   async getAdminDashboard(): Promise<AdminDashboardStats | null> {
-    try {
-      const res = await fetch(`${API_BASE}/admin/dashboard`, { headers: getAuthHeaders() });
-      return parseJsonOrFallback(res, null);
-    } catch {
-      return null;
-    }
+    const res = await fetch(`${API_BASE}/admin/dashboard`, { headers: getAuthHeaders() });
+    return parseJsonOrThrow(res, 'Failed to load Admin dashboard.');
   },
 
   async getAdminReports(status?: string): Promise<AdminReport[]> {
-    try {
-      const url = status ? `${API_BASE}/admin/reports?status=${encodeURIComponent(status)}` : `${API_BASE}/admin/reports`;
-      const res = await fetch(url, { headers: getAuthHeaders() });
-      return parseJsonOrFallback(res, []);
-    } catch {
-      return [];
-    }
+    const url = status ? `${API_BASE}/admin/reports?status=${encodeURIComponent(status)}` : `${API_BASE}/admin/reports`;
+    const res = await fetch(url, { headers: getAuthHeaders() });
+    return parseJsonOrThrow(res, 'Failed to load moderation reports.');
   },
 
   async updateAdminReport(id: string, status: string, resolutionNotes?: string, actionTaken?: string) {
@@ -1947,13 +1940,9 @@ export const api = {
   },
 
   async getAppeals(status?: string): Promise<AppealRecord[]> {
-    try {
-      const url = status ? `${API_BASE}/admin/appeals?status=${encodeURIComponent(status)}` : `${API_BASE}/admin/appeals`;
-      const res = await fetch(url, { headers: getAuthHeaders() });
-      return parseJsonOrFallback(res, []);
-    } catch {
-      return [];
-    }
+    const url = status ? `${API_BASE}/admin/appeals?status=${encodeURIComponent(status)}` : `${API_BASE}/admin/appeals`;
+    const res = await fetch(url, { headers: getAuthHeaders() });
+    return parseJsonOrThrow(res, 'Failed to load appeals.');
   },
 
   async submitAppeal(type: 'suspension' | 'warning' | 'content_removal', statement: string, targetId?: string): Promise<AppealRecord> {
@@ -1977,12 +1966,8 @@ export const api = {
   },
 
   async getStaffRoster(): Promise<StaffMember[]> {
-    try {
-      const res = await fetch(`${API_BASE}/admin/staff`, { headers: getAuthHeaders() });
-      return parseJsonOrFallback(res, []);
-    } catch {
-      return [];
-    }
+    const res = await fetch(`${API_BASE}/admin/staff`, { headers: getAuthHeaders() });
+    return parseJsonOrThrow(res, 'Failed to load staff roster.');
   },
 
   async assignStaffRole(userId: string, role: string) {
@@ -2020,12 +2005,8 @@ export const api = {
   },
 
   async getBackups(): Promise<BackupSnapshot[]> {
-    try {
-      const res = await fetch(`${API_BASE}/admin/backups`, { headers: getAuthHeaders() });
-      return parseJsonOrFallback(res, []);
-    } catch {
-      return [];
-    }
+    const res = await fetch(`${API_BASE}/admin/backups`, { headers: getAuthHeaders() });
+    return parseJsonOrThrow(res, 'Failed to load backups.');
   },
 
   async createBackup(): Promise<BackupSnapshot> {
@@ -2047,12 +2028,8 @@ export const api = {
   },
 
   async getAdminAuditLogs(): Promise<AdminAuditLog[]> {
-    try {
-      const res = await fetch(`${API_BASE}/admin/audit-logs`, { headers: getAuthHeaders() });
-      return parseJsonOrFallback(res, []);
-    } catch {
-      return [];
-    }
+    const res = await fetch(`${API_BASE}/admin/audit-logs`, { headers: getAuthHeaders() });
+    return parseJsonOrThrow(res, 'Failed to load audit logs.');
   },
 
   // --- Complete Single-Admin Control Endpoints ---
@@ -2064,7 +2041,7 @@ export const api = {
     const res = await fetch(`${API_BASE}/admin/users${qs.toString() ? `?${qs.toString()}` : ''}`, {
       headers: getAuthHeaders(),
     });
-    return parseJsonOrFallback(res, []);
+    return parseJsonOrThrow(res, 'Failed to load users.');
   },
 
   async adminCreateUser(data: {
@@ -2118,7 +2095,7 @@ export const api = {
   async adminListContent(search?: string): Promise<{ posts: AdminContentPost[]; comments: AdminContentComment[] }> {
     const url = search ? `${API_BASE}/admin/content?search=${encodeURIComponent(search)}` : `${API_BASE}/admin/content`;
     const res = await fetch(url, { headers: getAuthHeaders() });
-    return parseJsonOrFallback(res, { posts: [], comments: [] });
+    return parseJsonOrThrow(res, 'Failed to load content moderation records.');
   },
 
   async adminTogglePostVisibility(postId: string, hidden: boolean) {
@@ -2161,7 +2138,7 @@ export const api = {
 
   async adminListChats(): Promise<AdminChatOverview[]> {
     const res = await fetch(`${API_BASE}/admin/chats`, { headers: getAuthHeaders() });
-    return parseJsonOrFallback(res, []);
+    return parseJsonOrThrow(res, 'Failed to load chat moderation overview.');
   },
 
   async adminInspectChat(chatId: string, reason: string) {
@@ -2186,7 +2163,7 @@ export const api = {
 
   async adminListNotifications(): Promise<AdminNotificationRecord[]> {
     const res = await fetch(`${API_BASE}/admin/notifications`, { headers: getAuthHeaders() });
-    return parseJsonOrFallback(res, []);
+    return parseJsonOrThrow(res, 'Failed to load notification log.');
   },
 
   async adminBroadcastNotification(data: { title: string; body: string; targetUserId?: string; link?: string }) {
@@ -2201,7 +2178,7 @@ export const api = {
 
   async adminListCommunities(): Promise<AdminCommunityRecord[]> {
     const res = await fetch(`${API_BASE}/admin/communities`, { headers: getAuthHeaders() });
-    return parseJsonOrFallback(res, []);
+    return parseJsonOrThrow(res, 'Failed to load communities.');
   },
 
   async adminUpdateCommunity(communityId: string, patch: { name?: string; description?: string; location?: string; isVerified?: boolean }) {
@@ -2225,7 +2202,7 @@ export const api = {
 
   async adminGetStorageOverview(): Promise<AdminStorageOverview | null> {
     const res = await fetch(`${API_BASE}/admin/storage`, { headers: getAuthHeaders() });
-    return parseJsonOrFallback(res, null);
+    return parseJsonOrThrow(res, 'Failed to load storage metrics.');
   },
 
   async adminCleanOrphanedFiles() {
@@ -2255,7 +2232,7 @@ export const api = {
 
   async adminGetSecurityOverview(): Promise<AdminSecurityOverview | null> {
     const res = await fetch(`${API_BASE}/admin/security`, { headers: getAuthHeaders() });
-    return parseJsonOrFallback(res, null);
+    return parseJsonOrThrow(res, 'Failed to load security overview.');
   },
 
   async adminSetupMfa(): Promise<{ secret: string; otpauthUri: string; sampleCurrentCode?: string }> {
@@ -2298,7 +2275,7 @@ export const api = {
 
   async adminGetSecuritySessions(): Promise<DeviceSession[]> {
     const res = await fetch(`${API_BASE}/admin/security/sessions`, { headers: getAuthHeaders() });
-    const data = await parseJsonOrFallback<any>(res, null);
+    const data = await parseJsonOrThrow<any>(res, 'Failed to load active sessions.');
     return Array.isArray(data?.sessions) ? data.sessions : [];
   },
 
@@ -2323,13 +2300,13 @@ export const api = {
   async adminGetSecurityEvents(severity?: string): Promise<SecurityEventRecord[]> {
     const qs = severity && severity !== 'all' ? `?severity=${encodeURIComponent(severity)}` : '';
     const res = await fetch(`${API_BASE}/admin/security/events${qs}`, { headers: getAuthHeaders() });
-    const data = await parseJsonOrFallback<any>(res, null);
+    const data = await parseJsonOrThrow<any>(res, 'Failed to load security events.');
     return Array.isArray(data?.events) ? data.events : [];
   },
 
   async adminListFeatures(): Promise<PlatformFeature[]> {
     const res = await fetch(`${API_BASE}/admin/features`, { headers: getAuthHeaders() });
-    return parseJsonOrFallback(res, []);
+    return parseJsonOrThrow(res, 'Failed to load feature flags.');
   },
 
   async adminRegisterFeature(data: {
@@ -2363,7 +2340,7 @@ export const api = {
 
   async adminGetWebsiteSettings(): Promise<Record<string, string>> {
     const res = await fetch(`${API_BASE}/admin/settings`, { headers: getAuthHeaders() });
-    return parseJsonOrFallback(res, {});
+    return parseJsonOrThrow(res, 'Failed to load website settings.');
   },
 
   async adminUpdateWebsiteSettings(settings: Record<string, string>) {
@@ -2388,7 +2365,7 @@ export const api = {
     isFeatured?: boolean;
     isAnnouncement?: boolean;
     announcementUrgency?: 'normal' | 'high';
-    distributionScope?: 'feed' | 'nearby' | 'all';
+    distributionScope?: 'standard' | 'featured' | 'global';
     communityId?: string;
   }) {
     const res = await fetch(`${API_BASE}/admin/posts`, {
@@ -2408,7 +2385,7 @@ export const api = {
       isFeatured?: boolean;
       isAnnouncement?: boolean;
       announcementUrgency?: 'normal' | 'high';
-      distributionScope?: 'feed' | 'nearby' | 'all';
+      distributionScope?: 'standard' | 'featured' | 'global';
       schoolTag?: string;
       hostelTag?: string;
     }
@@ -2447,7 +2424,7 @@ export const api = {
     const res = await fetch(`${API_BASE}/admin/analytics?range=${encodeURIComponent(range)}`, {
       headers: getAuthHeaders(),
     });
-    return parseJsonOrFallback(res, null);
+    return parseJsonOrThrow(res, 'Failed to load analytics.');
   },
 
   async adminDownloadAnalyticsExport(range: AnalyticsRange = '7d', format: 'csv' | 'json' = 'csv') {
@@ -2470,7 +2447,7 @@ export const api = {
   // --- Moderator Role & Permission Management (Admin Only) ---
   async adminListModerators(): Promise<ModeratorAccount[]> {
     const res = await fetch(`${API_BASE}/admin/moderators`, { headers: getAuthHeaders() });
-    return parseJsonOrFallback(res, []);
+    return parseJsonOrThrow(res, 'Failed to load moderators.');
   },
 
   async adminAssignModerator(data: {
@@ -2536,7 +2513,7 @@ export const api = {
 
   async adminListAdvertisements(): Promise<AdvertisementRecord[]> {
     const res = await fetch(`${API_BASE}/admin/advertisements`, { headers: getAuthHeaders() });
-    return parseJsonOrFallback(res, []);
+    return parseJsonOrThrow(res, 'Failed to load advertisements.');
   },
 
   async adminCreateAdvertisement(data: {
@@ -2585,11 +2562,7 @@ export const api = {
     const res = await fetch(`${API_BASE}/admin/payment-records${qs.toString() ? `?${qs.toString()}` : ''}`, {
       headers: getAuthHeaders(),
     });
-    return parseJsonOrFallback(res, {
-        records: [],
-        retainedArchives: [],
-        summary: { totalRecords: 0, confirmedNaira: 0, pendingNaira: 0, retainedCount: 0 },
-      });
+    return parseJsonOrThrow(res, 'Failed to load payment records.');
   },
 
   async adminCreatePaymentRecord(data: {
@@ -2629,7 +2602,7 @@ export const api = {
   // --- Moderator Desk Scoped API (Zero Admin/Finance/Settings access) ---
   async modGetDashboard(): Promise<ModeratorDashboardData | null> {
     const res = await fetch(`${API_BASE}/mod/dashboard`, { headers: getAuthHeaders() });
-    return parseJsonOrFallback(res, null);
+    return parseJsonOrThrow(res, 'Failed to load Moderator dashboard.');
   },
 
   async modListReports(params?: { status?: string; scope?: 'all' | 'assigned' | 'escalated' }): Promise<ModeratorReportItem[]> {
@@ -2639,7 +2612,7 @@ export const api = {
     const res = await fetch(`${API_BASE}/mod/reports${qs.toString() ? `?${qs.toString()}` : ''}`, {
       headers: getAuthHeaders(),
     });
-    return parseJsonOrFallback(res, []);
+    return parseJsonOrThrow(res, 'Failed to load moderation reports.');
   },
 
   async modReviewReport(
@@ -2704,14 +2677,14 @@ export const api = {
 
   async modListCommunities(): Promise<ModeratorCommunityReviewData> {
     const res = await fetch(`${API_BASE}/mod/communities`, { headers: getAuthHeaders() });
-    return parseJsonOrFallback(res, { flaggedPosts: [], communities: [] });
+    return parseJsonOrThrow(res, 'Failed to load flagged communities.');
   },
 
   async modGetHistory(scope: 'mine' | 'team' = 'mine'): Promise<ModerationHistoryEntry[]> {
     const res = await fetch(`${API_BASE}/mod/history?scope=${encodeURIComponent(scope)}`, {
       headers: getAuthHeaders(),
     });
-    return parseJsonOrFallback(res, []);
+    return parseJsonOrThrow(res, 'Failed to load moderation history.');
   },
 
   // --- Saved & Pinned Locations + Search History (Strictly private per authenticated account) ---

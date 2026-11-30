@@ -180,30 +180,42 @@ export const deletionService = {
         `).run();
         const postRefNotifs = Number(postRefNotifDel.changes || 0);
 
+        // 1. Delete likes, polls, views, shares, saved bookmarks, comments referencing expired or missing posts in single O(1) statements
         const likesDel = db.prepare(`
           DELETE FROM likes
           WHERE post_id IN (SELECT id FROM posts WHERE created_at < datetime('now', '-72 hours'))
+             OR post_id NOT IN (SELECT id FROM posts)
         `).run();
 
         db.prepare(`
           DELETE FROM poll_votes
           WHERE post_id IN (SELECT id FROM posts WHERE created_at < datetime('now', '-72 hours'))
+             OR post_id NOT IN (SELECT id FROM posts)
         `).run();
 
         db.prepare(`
           DELETE FROM post_views
           WHERE post_id IN (SELECT id FROM posts WHERE created_at < datetime('now', '-72 hours'))
+             OR post_id NOT IN (SELECT id FROM posts)
         `).run();
 
         db.prepare(`
           DELETE FROM post_shares
           WHERE post_id IN (SELECT id FROM posts WHERE created_at < datetime('now', '-72 hours'))
+             OR post_id NOT IN (SELECT id FROM posts)
+        `).run();
+
+        db.prepare(`
+          DELETE FROM saved_posts
+          WHERE post_id IN (SELECT id FROM posts WHERE created_at < datetime('now', '-72 hours'))
+             OR post_id NOT IN (SELECT id FROM posts)
         `).run();
 
         const commentsDel = db.prepare(`
           DELETE FROM comments
           WHERE post_id IN (SELECT id FROM posts WHERE created_at < datetime('now', '-72 hours'))
              OR created_at < datetime('now', '-72 hours')
+             OR post_id NOT IN (SELECT id FROM posts)
         `).run();
 
         // 2. Delete expired posts (feed posts, image posts, text posts, community posts > 72h UTC)
@@ -234,16 +246,6 @@ export const deletionService = {
           WHERE (type IN ('like', 'comment', 'reply', 'mention', 'group', 'message') AND created_at < datetime('now', '-72 hours'))
              OR (is_read = 1 AND created_at < datetime('now', '-14 days'))
         `).run();
-
-        // 5. Clean orphaned comments/likes/views/shares defensively
-        const orphanComments = db.prepare(`
-          DELETE FROM comments WHERE post_id NOT IN (SELECT id FROM posts)
-        `).run();
-        const orphanLikes = db.prepare(`
-          DELETE FROM likes WHERE post_id NOT IN (SELECT id FROM posts)
-        `).run();
-        db.prepare(`DELETE FROM post_views WHERE post_id NOT IN (SELECT id FROM posts)`).run();
-        db.prepare(`DELETE FROM post_shares WHERE post_id NOT IN (SELECT id FROM posts)`).run();
 
         // 6. Clean expired auth sessions (never prune valid unexpired refresh sessions), password resets, old operational login/job logs, expired accounting records
         const sessionsDel = db.prepare(`
@@ -297,8 +299,8 @@ export const deletionService = {
         `).run();
 
         return {
-          likesPurged: Number(likesDel.changes || 0) + Number(orphanLikes.changes || 0),
-          commentsPurged: Number(commentsDel.changes || 0) + Number(orphanComments.changes || 0),
+          likesPurged: Number(likesDel.changes || 0),
+          commentsPurged: Number(commentsDel.changes || 0),
           postsPurged: Number(postsDel.changes || 0),
           messagesPurged: Number(msgsDel.changes || 0),
           notificationsPurged: postRefNotifs + Number(expiredNotifs.changes || 0),

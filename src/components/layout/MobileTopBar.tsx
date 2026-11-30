@@ -67,7 +67,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = memo(({
           <span className="font-serif font-bold text-sm sm:text-base text-[#171613] dark:text-[#F5EFE3] truncate leading-tight">
             Schoolbackdoor
           </span>
-          <span className="text-[10px] text-[#82796F] dark:text-[#A89F95] font-sans truncate">
+          <span className="text-[10px] text-[#635B52] dark:text-[#A89F95] font-sans truncate">
             {getTabLabel(currentTab)}
             <span className="hidden sm:inline"> · Independent Network</span>
           </span>
@@ -83,10 +83,10 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = memo(({
               onSelectTab('communities');
             }}
             aria-label="Open Communities"
-            className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+            className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
               currentTab === 'communities'
                 ? 'bg-[#D98BA5] text-[#171613]'
-                : 'text-[#171613]/75 dark:text-[#F5EFE3]/80 hover:bg-[#E8DDCC]/70 dark:hover:bg-[#23211C]'
+                : 'text-[#171613]/80 dark:text-[#F5EFE3]/85 hover:bg-[#E8DDCC]/70 dark:hover:bg-[#23211C]'
             }`}
           >
             <Users className="w-[18px] h-[18px]" />
@@ -101,7 +101,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = memo(({
           }}
           title={`Theme: ${themeLabel}`}
           aria-label={`Appearance mode: ${themeLabel}. Tap to switch theme`}
-          className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center text-[#171613]/75 dark:text-[#F5EFE3]/85 hover:bg-[#E8DDCC]/70 dark:hover:bg-[#23211C] transition-colors cursor-pointer"
+          className="w-10 h-10 rounded-xl flex items-center justify-center text-[#171613]/80 dark:text-[#F5EFE3]/85 hover:bg-[#E8DDCC]/70 dark:hover:bg-[#23211C] transition-colors cursor-pointer"
         >
           <ThemeIcon className="w-[17px] h-[17px]" />
         </button>
@@ -114,9 +114,9 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = memo(({
               onSelectTab('admin');
             }}
             aria-label="Open Admin Dashboard"
-            className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+            className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
               currentTab === 'admin'
-                ? 'bg-[#171613] dark:bg-[#F5EFE3] text-[#D98BA5]'
+                ? 'bg-[#171613] dark:bg-[#F5EFE3] text-[#D98BA5] dark:text-[#9E4B68]'
                 : 'text-[#171613] dark:text-[#F5EFE3] hover:bg-[#D98BA5]/25'
             }`}
           >
@@ -132,9 +132,9 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = memo(({
               onSelectTab('mod');
             }}
             aria-label="Open Moderator Desk"
-            className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+            className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
               currentTab === 'mod'
-                ? 'bg-[#171613] dark:bg-[#F5EFE3] text-[#D98BA5]'
+                ? 'bg-[#171613] dark:bg-[#F5EFE3] text-[#D98BA5] dark:text-[#9E4B68]'
                 : 'text-[#171613] dark:text-[#F5EFE3] hover:bg-[#D98BA5]/25'
             }`}
           >
@@ -149,7 +149,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = memo(({
               triggerHaptic('tap');
               onOpenAuth('register');
             }}
-            className="h-9 flex items-center gap-1 px-2.5 sm:px-3 rounded-xl bg-[#171613] dark:bg-[#F5EFE3] text-[#F5EFE3] dark:text-[#171613] text-[11px] font-semibold whitespace-nowrap cursor-pointer"
+            className="h-10 flex items-center gap-1 px-2.5 sm:px-3 rounded-xl bg-[#171613] dark:bg-[#F5EFE3] text-[#F5EFE3] dark:text-[#171613] text-[11px] font-semibold whitespace-nowrap cursor-pointer"
             title="Sign in or create free account"
           >
             <User className="w-3 h-3 text-[#D98BA5]" />
@@ -164,10 +164,10 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = memo(({
             onOpenSettings();
           }}
           aria-label="Open preferences"
-          className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+          className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
             currentTab === 'settings'
               ? 'bg-[#D98BA5] text-[#171613]'
-              : 'text-[#171613]/75 dark:text-[#F5EFE3]/80 hover:bg-[#E8DDCC]/70 dark:hover:bg-[#23211C]'
+              : 'text-[#171613]/80 dark:text-[#F5EFE3]/85 hover:bg-[#E8DDCC]/70 dark:hover:bg-[#23211C]'
           }`}
         >
           <Settings className="w-[18px] h-[18px]" />

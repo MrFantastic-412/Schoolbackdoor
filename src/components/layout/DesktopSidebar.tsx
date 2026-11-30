@@ -139,7 +139,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = memo(({
             <div className="flex items-center gap-2 mt-3 px-2.5 py-1.5 rounded-xl bg-[#FFFCF7]/7 border border-[#FFFCF7]/10 text-[11px] text-[#F5EFE3]/90 tabular-nums">
               <span
                 className={`w-2 h-2 rounded-full shrink-0 ${
-                  onlinePresence.onlineCount > 0 ? 'bg-[#D98BA5] shadow-[0_0_8px_#D98BA5]' : 'bg-[#82796F]'
+                  onlinePresence.onlineCount > 0 ? 'bg-[#D98BA5] shadow-[0_0_8px_#D98BA5]' : 'bg-[#A89F95]'
                 }`}
                 aria-hidden="true"
               />

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -46,6 +46,8 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
   const isAuthorized = profile.role === 'moderator' || profile.role === 'admin';
   const [activeTab, setActiveTab] = useState<ModTab>('reports');
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [busyActionKey, setBusyActionKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ msg: string; isErr: boolean } | null>(null);
 
   const [dashboard, setDashboard] = useState<ModeratorDashboardData | null>(null);
@@ -71,10 +73,19 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
   const [restrictHours, setRestrictHours] = useState(24);
   const [restrictReason, setRestrictReason] = useState('');
 
+  const feedbackTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current !== null) window.clearTimeout(feedbackTimerRef.current);
+    };
+  }, []);
+
   const showToast = useCallback((msg: string, isErr = false) => {
     triggerHaptic(isErr ? 'error' : 'success');
     setFeedback({ msg, isErr });
-    setTimeout(() => setFeedback(null), 4200);
+    if (feedbackTimerRef.current !== null) window.clearTimeout(feedbackTimerRef.current);
+    feedbackTimerRef.current = window.setTimeout(() => setFeedback(null), 4200);
   }, []);
 
   const loadData = useCallback(async () => {
@@ -83,6 +94,7 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
       return;
     }
     setIsLoading(true);
+    setLoadError(null);
     try {
       const [dashRes, reportsRes, historyRes] = await Promise.all([
         api.modGetDashboard(),
@@ -101,7 +113,9 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
         setCommunityReview(commRes);
       }
     } catch (err: any) {
-      showToast(err?.message || 'Unable to load Moderator Desk.', true);
+      const msg = err?.message || 'Unable to load Moderator Desk.';
+      setLoadError(msg);
+      showToast(msg, true);
     } finally {
       setIsLoading(false);
     }
@@ -121,12 +135,12 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
       <div className="max-w-xl mx-auto my-12 px-4">
         <GlassCard tone="strong" padding="lg" className="text-center">
           <div className="w-12 h-12 rounded-2xl bg-[#F6E2E6] dark:bg-[#4A2532]/75 border border-[#D98BA5]/40 flex items-center justify-center mx-auto mb-3">
-            <ShieldAlert className="w-6 h-6 text-[#C4718E] dark:text-[#E5A4BA]" />
+            <ShieldAlert className="w-6 h-6 text-[#9E4B68] dark:text-[#E5A4BA]" />
           </div>
           <h2 className="font-serif text-xl font-bold text-[#171613] dark:text-[#F5EFE3]">
             Moderator Role Required
           </h2>
-          <p className="text-xs text-[#82796F] dark:text-[#A89F95] mt-2 leading-relaxed">
+          <p className="text-xs text-[#635B52] dark:text-[#A89F95] mt-2 leading-relaxed">
             The Schoolbackdoor Moderator Desk is restricted to authorized Moderator accounts assigned by the Admin.
           </p>
           {onNavigateToTab && (
@@ -157,14 +171,14 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
       <GlassCard tone="cream" padding="md" className="mb-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-[11px] font-mono text-[#82796F] dark:text-[#A89F95] uppercase tracking-wider">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#C4718E] dark:text-[#E5A4BA] shrink-0" />
+            <div className="flex items-center gap-2 text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase tracking-wider">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0" />
               <span>Scoped Safety &amp; Community Moderation</span>
             </div>
             <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#171613] dark:text-[#F5EFE3] mt-1">
               Moderator Desk
             </h1>
-            <p className="text-xs text-[#82796F] dark:text-[#A89F95] mt-1">
+            <p className="text-xs text-[#635B52] dark:text-[#A89F95] mt-1">
               Signed in as <span className="font-semibold text-[#171613] dark:text-[#F5EFE3]">{profile.name}</span> ({profile.handle})
               {activeCapabilities.length > 0 && ` · Active scope: ${activeCapabilities.join(' · ')}`}
             </p>
@@ -202,7 +216,7 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
             {feedback.isErr ? (
               <AlertTriangle className="w-4 h-4 text-[#D98BA5] shrink-0" />
             ) : (
-              <CheckCircle2 className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA] shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0" />
             )}
             <span className="font-medium">{feedback.msg}</span>
           </div>
@@ -216,46 +230,59 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
         </div>
       )}
 
+      {loadError && (
+        <GlassCard tone="pink" padding="md" className="mb-4 flex items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 text-[#171613] dark:text-[#F5EFE3]">
+            <AlertTriangle className="w-4 h-4 text-[#9E4B68] shrink-0" />
+            <span>{loadError}</span>
+          </div>
+          <GlassButton variant="black" size="sm" onClick={loadData} disabled={isLoading}>
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            <span>Retry</span>
+          </GlassButton>
+        </GlassCard>
+      )}
+
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
         <GlassCard tone="cream" padding="md">
-          <div className="text-[11px] font-medium text-[#82796F] dark:text-[#A89F95]">Pending Reports</div>
+          <div className="text-[11px] font-medium text-[#635B52] dark:text-[#A89F95]">Pending Reports</div>
           <div className="text-2xl font-serif font-bold text-[#171613] dark:text-[#F5EFE3] mt-1 tabular-nums">
             {dashboard?.stats.pendingReports ?? 0}
           </div>
-          <div className="text-[11px] text-[#C4718E] dark:text-[#E5A4BA] mt-0.5">Awaiting review</div>
+          <div className="text-[11px] text-[#9E4B68] dark:text-[#E5A4BA] mt-0.5">Awaiting review</div>
         </GlassCard>
 
         <GlassCard tone="cream" padding="md">
-          <div className="text-[11px] font-medium text-[#82796F] dark:text-[#A89F95]">Escalated to Admin</div>
+          <div className="text-[11px] font-medium text-[#635B52] dark:text-[#A89F95]">Escalated to Admin</div>
           <div className="text-2xl font-serif font-bold text-[#171613] dark:text-[#F5EFE3] mt-1 tabular-nums">
             {dashboard?.stats.escalatedReports ?? 0}
           </div>
-          <div className="text-[11px] text-[#82796F] dark:text-[#A89F95] mt-0.5">High-severity cases</div>
+          <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] mt-0.5">High-severity cases</div>
         </GlassCard>
 
         <GlassCard tone="cream" padding="md">
-          <div className="text-[11px] font-medium text-[#82796F] dark:text-[#A89F95]">Restricted Accounts</div>
+          <div className="text-[11px] font-medium text-[#635B52] dark:text-[#A89F95]">Restricted Accounts</div>
           <div className="text-2xl font-serif font-bold text-[#171613] dark:text-[#F5EFE3] mt-1 tabular-nums">
             {dashboard?.stats.activeRestrictedUsers ?? 0}
           </div>
-          <div className="text-[11px] text-[#82796F] dark:text-[#A89F95] mt-0.5">Currently cooling down</div>
+          <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] mt-0.5">Currently cooling down</div>
         </GlassCard>
 
         <GlassCard tone="cream" padding="md">
-          <div className="text-[11px] font-medium text-[#82796F] dark:text-[#A89F95]">My Logged Actions</div>
+          <div className="text-[11px] font-medium text-[#635B52] dark:text-[#A89F95]">My Logged Actions</div>
           <div className="text-2xl font-serif font-bold text-[#171613] dark:text-[#F5EFE3] mt-1 tabular-nums">
             {dashboard?.stats.myActionsCount ?? 0}
           </div>
-          <div className="text-[11px] text-[#82796F] dark:text-[#A89F95] mt-0.5 tabular-nums">
+          <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] mt-0.5 tabular-nums">
             {dashboard?.stats.myHandledReports ?? 0} reports handled
           </div>
         </GlassCard>
       </div>
 
       {/* Role Boundary Banner */}
-      <div className="mb-5 p-3 rounded-xl border border-[#171613]/10 dark:border-white/10 bg-[#FFFCF7]/70 dark:bg-white/5 text-xs text-[#82796F] dark:text-[#A89F95] flex items-center gap-2.5">
-        <Lock className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA] shrink-0" />
+      <div className="mb-5 p-3 rounded-xl border border-[#171613]/10 dark:border-white/10 bg-[#FFFCF7]/70 dark:bg-white/5 text-xs text-[#635B52] dark:text-[#A89F95] flex items-center gap-2.5">
+        <Lock className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0" />
         <span>
           Moderation scope enforces strict privacy: full user records, financial/ad ledgers, platform settings, and unflagged private direct messages are restricted to the Admin role.
         </span>
@@ -282,7 +309,7 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
               className={`px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-medium flex items-center gap-1.5 whitespace-nowrap cursor-pointer border transition-colors ${
                 active
                   ? 'glass-pink text-[#171613] border-[#D98BA5]/60 font-semibold'
-                  : 'glass-subtle text-[#82796F] dark:text-[#A89F95] border-[#171613]/10 dark:border-white/10 hover:text-[#171613] dark:hover:text-[#F5EFE3]'
+                  : 'glass-subtle text-[#635B52] dark:text-[#A89F95] border-[#171613]/10 dark:border-white/10 hover:text-[#171613] dark:hover:text-[#F5EFE3]'
               }`}
             >
               {t.icon}
@@ -305,7 +332,7 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
                   className={`px-3 py-1.5 rounded-xl text-xs font-medium capitalize cursor-pointer border whitespace-nowrap ${
                     reportStatusFilter === st
                       ? 'bg-[#171613] dark:bg-[#F5EFE3] text-[#F5EFE3] dark:text-[#171613] border-transparent'
-                      : 'bg-[#FFFCF7]/75 dark:bg-white/5 text-[#82796F] dark:text-[#A89F95] border-[#171613]/10 dark:border-white/10'
+                      : 'bg-[#FFFCF7]/75 dark:bg-white/5 text-[#635B52] dark:text-[#A89F95] border-[#171613]/10 dark:border-white/10'
                   }`}
                 >
                   {st}
@@ -321,8 +348,8 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
                   onClick={() => setReportScope(sc)}
                   className={`px-3 py-1.5 rounded-xl text-xs font-medium capitalize cursor-pointer border whitespace-nowrap ${
                     reportScope === sc
-                      ? 'bg-[#D98BA5] text-[#171613] border-[#C4718E]/40 font-semibold'
-                      : 'bg-[#FFFCF7]/75 dark:bg-white/5 text-[#82796F] dark:text-[#A89F95] border-[#171613]/10 dark:border-white/10'
+                      ? 'bg-[#D98BA5] text-[#171613] border-[#9E4B68]/40 font-semibold'
+                      : 'bg-[#FFFCF7]/75 dark:bg-white/5 text-[#635B52] dark:text-[#A89F95] border-[#171613]/10 dark:border-white/10'
                   }`}
                 >
                   {sc === 'all' ? 'All Cases' : sc === 'assigned' ? 'Assigned to Me' : 'Escalated'}
@@ -332,7 +359,7 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
           </div>
 
           {reports.length === 0 ? (
-            <GlassCard tone="cream" padding="lg" className="text-center text-xs text-[#82796F] dark:text-[#A89F95]">
+            <GlassCard tone="cream" padding="lg" className="text-center text-xs text-[#635B52] dark:text-[#A89F95]">
               No moderation reports match the selected filters.
             </GlassCard>
           ) : (
@@ -344,28 +371,28 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
                   <GlassCard key={r.id} tone="cream" padding="md" className="space-y-3 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-[#171613] dark:text-[#F5EFE3]">
-                        <Flag className="w-3.5 h-3.5 text-[#C4718E]" />
+                        <Flag className="w-3.5 h-3.5 text-[#9E4B68]" />
                         <span className="font-mono font-semibold uppercase text-[11px]">
                           {r.target_type} · {r.reason}
                         </span>
                         {r.escalated_to_admin && (
-                          <span className="text-[11px] font-semibold text-[#C4718E] dark:text-[#E5A4BA]">
+                          <span className="text-[11px] font-semibold text-[#9E4B68] dark:text-[#E5A4BA]">
                             · Escalated to Admin
                           </span>
                         )}
                       </div>
-                      <span className="font-mono text-[11px] uppercase text-[#82796F] dark:text-[#A89F95]">
+                      <span className="font-mono text-[11px] uppercase text-[#635B52] dark:text-[#A89F95]">
                         Status: {r.status}
                       </span>
                     </div>
 
-                    <p className="text-[#82796F] dark:text-[#A89F95]">
+                    <p className="text-[#635B52] dark:text-[#A89F95]">
                       {r.details || 'No additional reporter statement.'}
                     </p>
 
                     {preview?.exists && (
                       <div className="p-3 rounded-xl bg-[#FFFCF7]/80 dark:bg-white/5 border border-[#171613]/10 dark:border-white/10 space-y-1">
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#82796F] dark:text-[#A89F95]">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#635B52] dark:text-[#A89F95]">
                           <span>
                             Author: <strong className="text-[#171613] dark:text-[#F5EFE3]">{preview.authorName}</strong>{' '}
                             <span className="font-mono">({preview.authorHandle})</span>
@@ -382,7 +409,7 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
                     )}
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#171613]/10 dark:border-white/10">
-                      <span className="text-[11px] font-mono text-[#82796F] dark:text-[#A89F95]">
+                      <span className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95]">
                         Reporter: {r.reporter_handle || r.reporter_id} · Target: {r.target_id}
                       </span>
 
@@ -390,7 +417,11 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
                         {perms?.canHideContent && r.target_type === 'post' && preview?.exists && !isProtectedTarget && (
                           <button
                             type="button"
+                            disabled={busyActionKey !== null}
                             onClick={async () => {
+                              const key = `hide:${r.id}`;
+                              if (busyActionKey) return;
+                              setBusyActionKey(key);
                               try {
                                 await api.modModerateContent(
                                   'post',
@@ -402,18 +433,21 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
                                 await loadData();
                               } catch (err: any) {
                                 showToast(err.message, true);
+                              } finally {
+                                setBusyActionKey(null);
                               }
                             }}
-                            className="px-2.5 py-1.5 rounded-lg bg-[#171613] dark:bg-[#F5EFE3] text-[#F5EFE3] dark:text-[#171613] font-medium flex items-center gap-1 cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-lg bg-[#171613] dark:bg-[#F5EFE3] text-[#F5EFE3] dark:text-[#171613] font-medium flex items-center gap-1 cursor-pointer disabled:opacity-55"
                           >
                             {preview.isHidden ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                            <span>{preview.isHidden ? 'Unhide Post' : 'Hide Post'}</span>
+                            <span>{busyActionKey === `hide:${r.id}` ? 'Updating...' : preview.isHidden ? 'Unhide Post' : 'Hide Post'}</span>
                           </button>
                         )}
 
                         {perms?.canWarnUsers && preview?.targetUserId && !isProtectedTarget && (
                           <button
                             type="button"
+                            disabled={busyActionKey !== null}
                             onClick={() => {
                               setWarnTarget({
                                 userId: preview.targetUserId!,
@@ -422,7 +456,7 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
                               setWarnReason('');
                               setWarnSeverity('standard');
                             }}
-                            className="px-2.5 py-1.5 rounded-lg border border-[#D98BA5]/50 bg-[#F6E2E6]/75 dark:bg-[#4A2532]/70 text-[#171613] dark:text-[#F5EFE3] cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-lg border border-[#D98BA5]/50 bg-[#F6E2E6]/75 dark:bg-[#4A2532]/70 text-[#171613] dark:text-[#F5EFE3] cursor-pointer disabled:opacity-55"
                           >
                             Warn
                           </button>
@@ -431,6 +465,7 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
                         {perms?.canRestrictUsers && preview?.targetUserId && !isProtectedTarget && (
                           <button
                             type="button"
+                            disabled={busyActionKey !== null}
                             onClick={() => {
                               setRestrictTarget({
                                 userId: preview.targetUserId!,
@@ -439,7 +474,7 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
                               setRestrictHours(Math.min(24, maxHours));
                               setRestrictReason('');
                             }}
-                            className="px-2.5 py-1.5 rounded-lg border border-[#171613]/15 dark:border-white/15 bg-[#E8DDCC]/75 dark:bg-[#2A2722] text-[#171613] dark:text-[#F5EFE3] flex items-center gap-1 cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-lg border border-[#171613]/15 dark:border-white/15 bg-[#E8DDCC]/75 dark:bg-[#2A2722] text-[#171613] dark:text-[#F5EFE3] flex items-center gap-1 cursor-pointer disabled:opacity-55"
                           >
                             <UserX className="w-3 h-3" />
                             <span>Restrict (≤{maxHours}h)</span>
@@ -450,33 +485,45 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
                           <>
                             <button
                               type="button"
+                              disabled={busyActionKey !== null}
                               onClick={async () => {
+                                const key = `resolve:${r.id}`;
+                                if (busyActionKey) return;
+                                setBusyActionKey(key);
                                 try {
                                   await api.modReviewReport(r.id, 'resolved', 'Resolved by Moderator review');
                                   showToast('Report marked resolved.');
                                   await loadData();
                                 } catch (err: any) {
                                   showToast(err.message, true);
+                                } finally {
+                                  setBusyActionKey(null);
                                 }
                               }}
-                              className="px-2.5 py-1.5 rounded-lg bg-[#D98BA5] text-[#171613] font-semibold cursor-pointer"
+                              className="px-2.5 py-1.5 rounded-lg bg-[#D98BA5] text-[#171613] font-semibold cursor-pointer disabled:opacity-55"
                             >
-                              Resolve
+                              {busyActionKey === `resolve:${r.id}` ? 'Saving...' : 'Resolve'}
                             </button>
                             <button
                               type="button"
+                              disabled={busyActionKey !== null}
                               onClick={async () => {
+                                const key = `dismiss:${r.id}`;
+                                if (busyActionKey) return;
+                                setBusyActionKey(key);
                                 try {
                                   await api.modReviewReport(r.id, 'dismissed', 'No violation found by Moderator');
                                   showToast('Report dismissed.');
                                   await loadData();
                                 } catch (err: any) {
                                   showToast(err.message, true);
+                                } finally {
+                                  setBusyActionKey(null);
                                 }
                               }}
-                              className="px-2.5 py-1.5 rounded-lg border border-[#171613]/15 dark:border-white/15 text-[#82796F] dark:text-[#A89F95] cursor-pointer"
+                              className="px-2.5 py-1.5 rounded-lg border border-[#171613]/15 dark:border-white/15 text-[#635B52] dark:text-[#A89F95] cursor-pointer disabled:opacity-55"
                             >
-                              Dismiss
+                              {busyActionKey === `dismiss:${r.id}` ? 'Saving...' : 'Dismiss'}
                             </button>
                           </>
                         )}
@@ -484,11 +531,12 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
                         {perms?.canEscalate && !r.escalated_to_admin && (
                           <button
                             type="button"
+                            disabled={busyActionKey !== null}
                             onClick={() => {
                               setEscalateTarget(r);
                               setEscalateReason('');
                             }}
-                            className="px-2.5 py-1.5 rounded-lg border border-[#C4718E]/60 text-[#C4718E] dark:text-[#E5A4BA] flex items-center gap-1 cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-lg border border-[#9E4B68]/60 text-[#9E4B68] dark:text-[#E5A4BA] flex items-center gap-1 cursor-pointer"
                           >
                             <ArrowUpRight className="w-3 h-3" />
                             <span>Escalate to Admin</span>
@@ -512,14 +560,14 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
               Flagged Community Content
             </h2>
             {communityReview.flaggedPosts.length === 0 ? (
-              <GlassCard tone="cream" padding="lg" className="text-center text-xs text-[#82796F] dark:text-[#A89F95]">
+              <GlassCard tone="cream" padding="lg" className="text-center text-xs text-[#635B52] dark:text-[#A89F95]">
                 No flagged community posts awaiting safety review.
               </GlassCard>
             ) : (
               communityReview.flaggedPosts.map((fp) => (
                 <GlassCard key={fp.postId} tone="cream" padding="md" className="text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="space-y-1 flex-1">
-                    <div className="text-[11px] font-mono text-[#82796F] dark:text-[#A89F95]">
+                    <div className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95]">
                       {fp.communityName} ({fp.communityAcronym}) · {fp.authorHandle} · {fp.reportsCount} report(s)
                     </div>
                     <p className="text-[#171613] dark:text-[#F5EFE3]">{fp.content}</p>
@@ -528,7 +576,11 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
                     <div className="flex gap-1.5 shrink-0">
                       <button
                         type="button"
+                        disabled={busyActionKey !== null}
                         onClick={async () => {
+                          const key = `commHide:${fp.postId}`;
+                          if (busyActionKey) return;
+                          setBusyActionKey(key);
                           try {
                             await api.modModerateContent(
                               'post',
@@ -540,15 +592,21 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
                             await loadData();
                           } catch (err: any) {
                             showToast(err.message, true);
+                          } finally {
+                            setBusyActionKey(null);
                           }
                         }}
-                        className="px-2.5 py-1.5 rounded-lg bg-[#171613] dark:bg-[#F5EFE3] text-[#F5EFE3] dark:text-[#171613] font-medium cursor-pointer"
+                        className="px-2.5 py-1.5 rounded-lg bg-[#171613] dark:bg-[#F5EFE3] text-[#F5EFE3] dark:text-[#171613] font-medium cursor-pointer disabled:opacity-55"
                       >
-                        {fp.isHidden ? 'Unhide' : 'Hide'}
+                        {busyActionKey === `commHide:${fp.postId}` ? 'Updating...' : fp.isHidden ? 'Unhide' : 'Hide'}
                       </button>
                       <button
                         type="button"
+                        disabled={busyActionKey !== null}
                         onClick={async () => {
+                          const key = `commRemove:${fp.postId}`;
+                          if (busyActionKey) return;
+                          setBusyActionKey(key);
                           try {
                             await api.modModerateContent(
                               'post',
@@ -560,12 +618,14 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
                             await loadData();
                           } catch (err: any) {
                             showToast(err.message, true);
+                          } finally {
+                            setBusyActionKey(null);
                           }
                         }}
-                        className="px-2.5 py-1.5 rounded-lg border border-[#C4718E]/50 text-[#C4718E] dark:text-[#E5A4BA] flex items-center gap-1 cursor-pointer"
+                        className="px-2.5 py-1.5 rounded-lg border border-[#9E4B68]/50 text-[#9E4B68] dark:text-[#E5A4BA] flex items-center gap-1 cursor-pointer disabled:opacity-55"
                       >
                         <Trash2 className="w-3 h-3" />
-                        <span>Remove</span>
+                        <span>{busyActionKey === `commRemove:${fp.postId}` ? 'Removing...' : 'Remove'}</span>
                       </button>
                     </div>
                   )}
@@ -580,7 +640,7 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
             </div>
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#82796F] dark:text-[#A89F95] uppercase">
+                <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase">
                   <th className="p-3">Community</th>
                   <th className="p-3">Area</th>
                   <th className="p-3 text-right">Members</th>
@@ -592,12 +652,12 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
                 {communityReview.communities.map((c) => (
                   <tr key={c.id} className="hover:bg-[#FFFCF7]/65 dark:hover:bg-white/5">
                     <td className="p-3 font-medium text-[#171613] dark:text-[#F5EFE3]">
-                      {c.name} <span className="font-mono text-[#82796F] dark:text-[#A89F95]">({c.acronym})</span>
+                      {c.name} <span className="font-mono text-[#635B52] dark:text-[#A89F95]">({c.acronym})</span>
                     </td>
-                    <td className="p-3 text-[#82796F] dark:text-[#A89F95]">{c.location}</td>
+                    <td className="p-3 text-[#635B52] dark:text-[#A89F95]">{c.location}</td>
                     <td className="p-3 text-right font-mono">{c.memberCount}</td>
                     <td className="p-3 text-right font-mono">{c.activePostsCount}</td>
-                    <td className="p-3 text-right font-mono font-semibold text-[#C4718E] dark:text-[#E5A4BA]">
+                    <td className="p-3 text-right font-mono font-semibold text-[#9E4B68] dark:text-[#E5A4BA]">
                       {c.pendingReportsCount}
                     </td>
                   </tr>
@@ -618,7 +678,7 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
               className={`px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer border ${
                 historyScope === 'mine'
                   ? 'bg-[#171613] dark:bg-[#F5EFE3] text-[#F5EFE3] dark:text-[#171613] border-transparent'
-                  : 'bg-[#FFFCF7]/75 dark:bg-white/5 text-[#82796F] dark:text-[#A89F95] border-[#171613]/10 dark:border-white/10'
+                  : 'bg-[#FFFCF7]/75 dark:bg-white/5 text-[#635B52] dark:text-[#A89F95] border-[#171613]/10 dark:border-white/10'
               }`}
             >
               My Moderation History
@@ -629,7 +689,7 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
               className={`px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer border ${
                 historyScope === 'team'
                   ? 'bg-[#171613] dark:bg-[#F5EFE3] text-[#F5EFE3] dark:text-[#171613] border-transparent'
-                  : 'bg-[#FFFCF7]/75 dark:bg-white/5 text-[#82796F] dark:text-[#A89F95] border-[#171613]/10 dark:border-white/10'
+                  : 'bg-[#FFFCF7]/75 dark:bg-white/5 text-[#635B52] dark:text-[#A89F95] border-[#171613]/10 dark:border-white/10'
               }`}
             >
               Team Moderation Log
@@ -639,7 +699,7 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
           <GlassCard tone="cream" padding="none" className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#82796F] dark:text-[#A89F95] uppercase">
+                <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase">
                   <th className="p-3">Moderator</th>
                   <th className="p-3">Action</th>
                   <th className="p-3">Target</th>
@@ -649,7 +709,7 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
               <tbody className="divide-y divide-[#171613]/8 dark:divide-white/8">
                 {history.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="p-6 text-center text-[#82796F] dark:text-[#A89F95]">
+                    <td colSpan={4} className="p-6 text-center text-[#635B52] dark:text-[#A89F95]">
                       No moderation history entries recorded yet.
                     </td>
                   </tr>
@@ -658,10 +718,10 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
                     <tr key={h.id} className="hover:bg-[#FFFCF7]/65 dark:hover:bg-white/5">
                       <td className="p-3 font-mono text-[#171613] dark:text-[#F5EFE3]">{h.actorHandle}</td>
                       <td className="p-3 font-mono font-semibold text-[#171613] dark:text-[#F5EFE3]">{h.action}</td>
-                      <td className="p-3 font-mono text-[11px] text-[#82796F] dark:text-[#A89F95]">
+                      <td className="p-3 font-mono text-[11px] text-[#635B52] dark:text-[#A89F95]">
                         {h.targetType}:{h.targetId}
                       </td>
-                      <td className="p-3 font-mono text-[11px] text-[#82796F] dark:text-[#A89F95] tabular-nums">
+                      <td className="p-3 font-mono text-[11px] text-[#635B52] dark:text-[#A89F95] tabular-nums">
                         {new Date(h.createdAt).toLocaleString()}
                       </td>
                     </tr>
@@ -683,7 +743,8 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
         <form
           onSubmit={async (e) => {
             e.preventDefault();
-            if (!escalateTarget) return;
+            if (!escalateTarget || busyActionKey) return;
+            setBusyActionKey('escalate');
             try {
               await api.modEscalateReport(escalateTarget.id, escalateReason);
               showToast('Case escalated to Admin (@THEBACKDOOR).');
@@ -692,11 +753,13 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
               await loadData();
             } catch (err: any) {
               showToast(err.message, true);
+            } finally {
+              setBusyActionKey(null);
             }
           }}
           className="p-5 space-y-3 text-xs"
         >
-          <p className="text-[#82796F] dark:text-[#A89F95]">
+          <p className="text-[#635B52] dark:text-[#A89F95]">
             Provide clear context for the Admin on why this case requires suspension, legal escalation, or platform-wide intervention (min 5 characters).
           </p>
           <textarea
@@ -709,10 +772,10 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
             className="w-full px-3.5 py-2.5 glass-input rounded-xl text-[#171613] dark:text-[#F5EFE3]"
           />
           <div className="flex justify-end gap-2">
-            <GlassButton variant="glass" size="sm" onClick={() => setEscalateTarget(null)}>
+            <GlassButton variant="glass" size="sm" onClick={() => setEscalateTarget(null)} disabled={busyActionKey === 'escalate'}>
               Cancel
             </GlassButton>
-            <GlassButton type="submit" variant="pink" size="sm">
+            <GlassButton type="submit" variant="pink" size="sm" loading={busyActionKey === 'escalate'} disabled={busyActionKey !== null}>
               Escalate Case
             </GlassButton>
           </div>
@@ -729,7 +792,8 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
         <form
           onSubmit={async (e) => {
             e.preventDefault();
-            if (!warnTarget) return;
+            if (!warnTarget || busyActionKey) return;
+            setBusyActionKey('warn');
             try {
               await api.modWarnUser(warnTarget.userId, warnReason, warnSeverity);
               showToast(`Warning issued to ${warnTarget.handle}.`);
@@ -738,6 +802,8 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
               await loadData();
             } catch (err: any) {
               showToast(err.message, true);
+            } finally {
+              setBusyActionKey(null);
             }
           }}
           className="p-5 space-y-3 text-xs"
@@ -761,10 +827,10 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
             className="w-full px-3.5 py-2.5 glass-input rounded-xl text-[#171613] dark:text-[#F5EFE3]"
           />
           <div className="flex justify-end gap-2">
-            <GlassButton variant="glass" size="sm" onClick={() => setWarnTarget(null)}>
+            <GlassButton variant="glass" size="sm" onClick={() => setWarnTarget(null)} disabled={busyActionKey === 'warn'}>
               Cancel
             </GlassButton>
-            <GlassButton type="submit" variant="pink" size="sm">
+            <GlassButton type="submit" variant="pink" size="sm" loading={busyActionKey === 'warn'} disabled={busyActionKey !== null}>
               Send Warning
             </GlassButton>
           </div>
@@ -781,7 +847,8 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
         <form
           onSubmit={async (e) => {
             e.preventDefault();
-            if (!restrictTarget) return;
+            if (!restrictTarget || busyActionKey) return;
+            setBusyActionKey('restrict');
             try {
               await api.modRestrictUser(restrictTarget.userId, restrictHours, restrictReason);
               showToast(`Restricted ${restrictTarget.handle} for ${restrictHours}h.`);
@@ -790,12 +857,14 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
               await loadData();
             } catch (err: any) {
               showToast(err.message, true);
+            } finally {
+              setBusyActionKey(null);
             }
           }}
           className="p-5 space-y-3 text-xs"
         >
-          <div className="flex items-center gap-2 text-[#82796F] dark:text-[#A89F95]">
-            <Clock className="w-3.5 h-3.5 text-[#C4718E]" />
+          <div className="flex items-center gap-2 text-[#635B52] dark:text-[#A89F95]">
+            <Clock className="w-3.5 h-3.5 text-[#9E4B68]" />
             <span>Maximum allowed duration for your Moderator tier: {maxHours} hours</span>
           </div>
           <input
@@ -817,10 +886,10 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
             className="w-full px-3.5 py-2.5 glass-input rounded-xl text-[#171613] dark:text-[#F5EFE3]"
           />
           <div className="flex justify-end gap-2">
-            <GlassButton variant="glass" size="sm" onClick={() => setRestrictTarget(null)}>
+            <GlassButton variant="glass" size="sm" onClick={() => setRestrictTarget(null)} disabled={busyActionKey === 'restrict'}>
               Cancel
             </GlassButton>
-            <GlassButton type="submit" variant="black" size="sm">
+            <GlassButton type="submit" variant="black" size="sm" loading={busyActionKey === 'restrict'} disabled={busyActionKey !== null}>
               Apply Temporary Restriction
             </GlassButton>
           </div>

@@ -248,12 +248,12 @@ export const MentionSuggestionsDropdown: React.FC<MentionSuggestionsDropdownProp
       aria-label="Mention suggestions"
       className={`absolute left-0 right-0 ${positionClass} z-50 glass-strong rounded-2xl border border-[#171613]/14 dark:border-[#F5EFE3]/16 shadow-xl overflow-hidden animate-sb-in ${className}`}
     >
-      <div className="px-3 py-1.5 border-b border-[#171613]/8 dark:border-[#F5EFE3]/10 flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-[#82796F] dark:text-[#A89F95] bg-[#FFFCF7]/60 dark:bg-[#1E1C18]/90">
+      <div className="px-3 py-1.5 border-b border-[#171613]/8 dark:border-[#F5EFE3]/10 flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-[#635B52] dark:text-[#A89F95] bg-[#FFFCF7]/60 dark:bg-[#1E1C18]/90">
         <span className="inline-flex items-center gap-1">
-          <AtSign className="w-3 h-3 text-[#C4718E] dark:text-[#E5A4BA]" />
+          <AtSign className="w-3 h-3 text-[#9E4B68] dark:text-[#E5A4BA]" />
           <span>{query ? `Matches for @${query}` : 'Mention a member'}</span>
         </span>
-        {isLoading && <Loader2 className="w-3 h-3 animate-spin text-[#C4718E]" />}
+        {isLoading && <Loader2 className="w-3 h-3 animate-spin text-[#9E4B68]" />}
       </div>
 
       {candidates.length > 0 ? (
@@ -294,7 +294,7 @@ export const MentionSuggestionsDropdown: React.FC<MentionSuggestionsDropdownProp
                         <ShieldCheck className="w-3 h-3 text-[#D98BA5] shrink-0" />
                       )}
                     </div>
-                    <span className="text-[11px] font-mono text-[#82796F] dark:text-[#A89F95] truncate">
+                    <span className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] truncate">
                       {c.handle} · {c.department}
                     </span>
                   </div>
@@ -310,7 +310,7 @@ export const MentionSuggestionsDropdown: React.FC<MentionSuggestionsDropdownProp
           })}
         </div>
       ) : (
-        <div className="px-3.5 py-3 text-xs text-[#82796F] dark:text-[#A89F95]">
+        <div className="px-3.5 py-3 text-xs text-[#635B52] dark:text-[#A89F95]">
           {isLoading ? 'Looking up usernames...' : `No matching member found for "@${query}"`}
         </div>
       )}

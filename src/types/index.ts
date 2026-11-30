@@ -138,7 +138,7 @@ export interface Post {
   isPinned?: boolean;
   isFeatured?: boolean;
   isAdminPost?: boolean;
-  distributionScope?: 'feed' | 'nearby' | 'all' | string;
+  distributionScope?: 'standard' | 'featured' | 'global' | string;
   location?: CampusLocation;
   images?: string[];
   poll?: PostPoll;
@@ -636,7 +636,7 @@ export interface AdminContentPost {
   isPinned: boolean;
   isFeatured?: boolean;
   isAdminPost?: boolean;
-  distributionScope?: 'feed' | 'nearby' | 'all' | string;
+  distributionScope?: 'standard' | 'featured' | 'global' | string;
   isAnnouncement: boolean;
   isAnonymous: boolean;
   isHidden: boolean;

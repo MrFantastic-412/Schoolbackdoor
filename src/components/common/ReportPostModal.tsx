@@ -92,7 +92,7 @@ export const ReportPostModal: React.FC<ReportPostModalProps> = ({
     >
       <form onSubmit={handleSubmit} className="p-5 flex flex-col gap-4 text-xs">
         <div className="p-3 rounded-2xl bg-[#E8DDCC]/45 dark:bg-[#23211C] border border-[#171613]/10 dark:border-[#F5EFE3]/10 space-y-1">
-          <div className="flex items-center justify-between gap-2 text-[11px] text-[#82796F] dark:text-[#A89F95]">
+          <div className="flex items-center justify-between gap-2 text-[11px] text-[#635B52] dark:text-[#A89F95]">
             <span className="font-semibold text-[#171613] dark:text-[#F5EFE3]">
               {post.authorName} ({post.authorHandle})
             </span>
@@ -102,7 +102,7 @@ export const ReportPostModal: React.FC<ReportPostModalProps> = ({
         </div>
 
         <div className="space-y-1.5">
-          <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#82796F] dark:text-[#A89F95]">
+          <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#635B52] dark:text-[#A89F95]">
             Reason for flagging
           </label>
           <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
@@ -118,12 +118,12 @@ export const ReportPostModal: React.FC<ReportPostModalProps> = ({
                   }}
                   className={`w-full text-left px-3.5 py-2.5 rounded-xl border transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#F6E2E6]/80 dark:bg-[#D98BA5]/20 border-[#C4718E] text-[#171613] dark:text-[#F5EFE3]'
+                      ? 'bg-[#F6E2E6]/80 dark:bg-[#D98BA5]/20 border-[#9E4B68] text-[#171613] dark:text-[#F5EFE3]'
                       : 'bg-[#FFFCF7]/70 dark:bg-[#1E1C18] border-[#171613]/10 dark:border-[#F5EFE3]/10 text-[#171613] dark:text-[#F5EFE3] hover:bg-[#FFFCF7] dark:hover:bg-[#23211C]'
                   }`}
                 >
                   <div className="font-semibold text-xs">{r.label}</div>
-                  <div className="text-[11px] text-[#82796F] dark:text-[#A89F95] mt-0.5">{r.hint}</div>
+                  <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] mt-0.5">{r.hint}</div>
                 </button>
               );
             })}
@@ -131,7 +131,7 @@ export const ReportPostModal: React.FC<ReportPostModalProps> = ({
         </div>
 
         <div className="space-y-1.5">
-          <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#82796F] dark:text-[#A89F95]">
+          <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#635B52] dark:text-[#A89F95]">
             Additional context (optional)
           </label>
           <textarea
@@ -140,19 +140,19 @@ export const ReportPostModal: React.FC<ReportPostModalProps> = ({
             maxLength={400}
             rows={2}
             placeholder="Describe why this post violates campus safety or community policies..."
-            className="w-full p-3 glass-input rounded-xl text-xs text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#82796F] dark:placeholder:text-[#A89F95] resize-none"
+            className="w-full p-3 glass-input rounded-xl text-xs text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#635B52] dark:placeholder:text-[#A89F95] resize-none"
           />
         </div>
 
-        <div className="flex items-start gap-2 text-[11px] text-[#82796F] dark:text-[#A89F95] bg-[#FFFCF7]/70 dark:bg-[#1E1C18] px-3 py-2 rounded-xl border border-[#171613]/8 dark:border-[#F5EFE3]/10">
-          <ShieldAlert className="w-3.5 h-3.5 text-[#C4718E] shrink-0 mt-0.5" />
+        <div className="flex items-start gap-2 text-[11px] text-[#635B52] dark:text-[#A89F95] bg-[#FFFCF7]/70 dark:bg-[#1E1C18] px-3 py-2 rounded-xl border border-[#171613]/8 dark:border-[#F5EFE3]/10">
+          <ShieldAlert className="w-3.5 h-3.5 text-[#9E4B68] shrink-0 mt-0.5" />
           <span>
             Admins receive an instant moderation alert. Your student identity remains confidential from the post author.
           </span>
         </div>
 
         {error && (
-          <div className="p-2.5 rounded-xl bg-[#F6E2E6] dark:bg-[#D98BA5]/20 border border-[#C4718E] text-xs text-[#171613] dark:text-[#F5EFE3] font-medium">
+          <div className="p-2.5 rounded-xl bg-[#F6E2E6] dark:bg-[#D98BA5]/20 border border-[#9E4B68] text-xs text-[#171613] dark:text-[#F5EFE3] font-medium">
             {error}
           </div>
         )}

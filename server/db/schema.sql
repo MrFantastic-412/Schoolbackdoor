@@ -128,6 +128,8 @@ CREATE TABLE IF NOT EXISTS posts (
   is_admin_post INTEGER NOT NULL DEFAULT 0,
   distribution_scope TEXT NOT NULL DEFAULT 'standard' CHECK(distribution_scope IN ('standard', 'featured', 'global')),
   is_anonymous INTEGER NOT NULL DEFAULT 0,
+  is_hidden INTEGER NOT NULL DEFAULT 0,
+  edited_at DATETIME,
   deleted_at DATETIME DEFAULT NULL,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -184,6 +186,20 @@ CREATE TABLE IF NOT EXISTS post_reposts (
 
 CREATE INDEX IF NOT EXISTS idx_reposts_post ON post_reposts(post_id);
 CREATE INDEX IF NOT EXISTS idx_reposts_user ON post_reposts(user_id);
+
+-- 7b-ia. Saved / Bookmarked Posts
+CREATE TABLE IF NOT EXISTS saved_posts (
+  id TEXT PRIMARY KEY,
+  post_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  UNIQUE(post_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_saved_posts_user_created ON saved_posts(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_saved_posts_post ON saved_posts(post_id);
 
 -- 7b-i. Unique Post Views (Anti-bot / Deduplicated by viewer_key)
 CREATE TABLE IF NOT EXISTS post_views (
@@ -786,30 +802,3 @@ CREATE TABLE IF NOT EXISTS job_locks (
   locked_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   expires_at DATETIME NOT NULL
 );
-
-CREATE INDEX IF NOT EXISTS idx_posts_deleted_at ON posts(deleted_at);
-CREATE INDEX IF NOT EXISTS idx_posts_active_feed ON posts(deleted_at, is_hidden, is_announcement DESC, is_pinned DESC, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_posts_community_active ON posts(community_id, deleted_at, is_hidden, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_posts_author_active ON posts(author_id, deleted_at, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_comments_deleted_at ON comments(deleted_at);
-CREATE INDEX IF NOT EXISTS idx_comments_post_active ON comments(post_id, deleted_at, created_at ASC);
-CREATE INDEX IF NOT EXISTS idx_comments_parent_active ON comments(parent_comment_id, deleted_at);
-CREATE INDEX IF NOT EXISTS idx_comments_author_active ON comments(author_id, deleted_at);
-CREATE INDEX IF NOT EXISTS idx_messages_deleted_at ON messages(deleted_at);
-CREATE INDEX IF NOT EXISTS idx_messages_chat_active ON messages(chat_id, deleted_at, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_messages_sender ON messages(sender_id);
-CREATE INDEX IF NOT EXISTS idx_media_assets_owner ON media_assets(owner_id, deleted_at);
-CREATE INDEX IF NOT EXISTS idx_media_assets_deleted ON media_assets(deleted_at);
-CREATE INDEX IF NOT EXISTS idx_media_assets_context_created ON media_assets(context_type, created_at);
-CREATE INDEX IF NOT EXISTS idx_media_assets_thumb ON media_assets(thumb_filename);
-CREATE INDEX IF NOT EXISTS idx_job_locks_expires ON job_locks(expires_at);
-CREATE INDEX IF NOT EXISTS idx_reports_reporter ON reports(reporter_id);
-CREATE INDEX IF NOT EXISTS idx_reports_target ON reports(target_type, target_id);
-CREATE INDEX IF NOT EXISTS idx_reports_assigned ON reports(assigned_to, status);
-CREATE INDEX IF NOT EXISTS idx_communities_creator ON communities(creator_id);
-CREATE INDEX IF NOT EXISTS idx_communities_chat ON communities(chat_id);
-CREATE INDEX IF NOT EXISTS idx_deletion_requests_user ON user_deletion_requests(user_id, status);
-CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_logs(created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_admin_audit_target ON admin_audit_logs(target_type, target_id);
-CREATE INDEX IF NOT EXISTS idx_appeals_user_status ON appeals(user_id, status);
-

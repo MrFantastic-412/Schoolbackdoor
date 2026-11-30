@@ -1,11 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, ChevronDown, X } from 'lucide-react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import { triggerHaptic } from '../../utils/haptics';
 
 let openModalStackCount = 0;
 let previousBodyOverflow = '';
 
-export interface GlassCardProps extends React.HTMLAttributes<HTMLDivElement> {
+interface GlassCardProps extends React.HTMLAttributes<HTMLDivElement> {
   tone?: 'subtle' | 'cream' | 'strong' | 'dark' | 'pink';
   padding?: 'none' | 'sm' | 'md' | 'lg';
 }
@@ -44,7 +44,7 @@ export const GlassCard: React.FC<GlassCardProps> = ({
   );
 };
 
-export interface GlassButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+interface GlassButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'pink' | 'black' | 'glass' | 'ghost';
   size?: 'sm' | 'md' | 'lg';
   loading?: boolean;
@@ -104,7 +104,7 @@ export const GlassButton: React.FC<GlassButtonProps> = ({
   );
 };
 
-export interface GlassInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
+interface GlassInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: string;
   leftIcon?: React.ReactNode;
   rightSlot?: React.ReactNode;
@@ -120,26 +120,27 @@ export const GlassInput: React.FC<GlassInputProps> = ({
   id,
   ...props
 }) => {
-  const inputId = id || (label ? `sb-input-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : undefined);
+  const generatedId = useId();
+  const inputId = id || (label ? `sb-input-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${generatedId}` : undefined);
   return (
     <div className="w-full">
       {label && (
         <label
           htmlFor={inputId}
-          className="block text-[11px] font-semibold tracking-wide text-[#82796F] dark:text-[#A89F95] uppercase mb-1.5"
+          className="block text-[11px] font-semibold tracking-wide text-[#635B52] dark:text-[#A89F95] uppercase mb-1.5"
         >
           {label}
         </label>
       )}
       <div className="relative flex items-center">
         {leftIcon && (
-          <span className="absolute left-3.5 text-[#82796F] dark:text-[#A89F95] pointer-events-none flex items-center">
+          <span className="absolute left-3.5 text-[#635B52] dark:text-[#A89F95] pointer-events-none flex items-center">
             {leftIcon}
           </span>
         )}
         <input
           id={inputId}
-          className={`w-full min-h-[42px] glass-input rounded-xl py-2.5 text-xs md:text-sm text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#82796F]/80 dark:placeholder:text-[#A89F95]/65 ${
+          className={`w-full min-h-[42px] glass-input rounded-xl py-2.5 text-xs md:text-sm text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#635B52]/85 dark:placeholder:text-[#A89F95]/70 ${
             leftIcon ? 'pl-10' : 'pl-3.5'
           } ${rightSlot ? 'pr-11' : 'pr-3.5'} ${className}`}
           {...props}
@@ -157,14 +158,14 @@ export const GlassInput: React.FC<GlassInputProps> = ({
   );
 };
 
-export interface GlassTabItem<T extends string = string> {
+interface GlassTabItem<T extends string = string> {
   id: T;
   label: string;
   count?: number;
   icon?: React.ReactNode;
 }
 
-export interface GlassTabProps<T extends string = string> {
+interface GlassTabProps<T extends string = string> {
   items: GlassTabItem<T>[];
   activeId: T;
   onChange: (id: T) => void;
@@ -179,6 +180,22 @@ export function GlassTab<T extends string = string>({
   variant = 'cream',
   className = '',
 }: GlassTabProps<T>) {
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const handleKeyDown = (e: React.KeyboardEvent, idx: number) => {
+    if (items.length === 0) return;
+    let nextIdx: number | null = null;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % items.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + items.length) % items.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = items.length - 1;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    triggerHaptic('tap');
+    onChange(items[nextIdx].id);
+    tabRefs.current[nextIdx]?.focus();
+  };
+
   return (
     <div
       role="tablist"
@@ -186,14 +203,19 @@ export function GlassTab<T extends string = string>({
         variant === 'dark' ? 'bg-[#171613] text-[#F5EFE3]' : 'glass-subtle'
       } ${className}`}
     >
-      {items.map((item) => {
+      {items.map((item, idx) => {
         const active = item.id === activeId;
         return (
           <button
             key={item.id}
+            ref={(el) => {
+              tabRefs.current[idx] = el;
+            }}
             role="tab"
             aria-selected={active}
+            tabIndex={active ? 0 : -1}
             type="button"
+            onKeyDown={(e) => handleKeyDown(e, idx)}
             onClick={() => {
               triggerHaptic('tap');
               onChange(item.id);
@@ -206,8 +228,8 @@ export function GlassTab<T extends string = string>({
                   ? 'glass-pink text-[#171613] font-semibold'
                   : 'bg-[#171613] text-[#F5EFE3] dark:bg-[#F5EFE3] dark:text-[#171613] font-semibold shadow-xs'
                 : variant === 'dark'
-                ? 'text-[#F5EFE3]/75 hover:text-[#F5EFE3]'
-                : 'text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] hover:bg-[#FFFCF7]/70 dark:hover:bg-[#F5EFE3]/8'
+                ? 'text-[#F5EFE3]/80 hover:text-[#F5EFE3]'
+                : 'text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] hover:bg-[#FFFCF7]/70 dark:hover:bg-[#F5EFE3]/8'
             }`}
           >
             {item.icon}
@@ -232,20 +254,21 @@ export function GlassTab<T extends string = string>({
   );
 }
 
-export interface GlassNavigationProps {
+interface GlassNavigationProps {
   className?: string;
   children: React.ReactNode;
 }
 
 export const GlassNavigation: React.FC<GlassNavigationProps> = ({ className = '', children }) => (
   <nav
+    aria-label="Mobile Navigation"
     className={`glass-strong rounded-2xl px-2 py-1.5 flex items-center justify-around ${className}`}
   >
     {children}
   </nav>
 );
 
-export interface GlassSidebarProps {
+interface GlassSidebarProps {
   className?: string;
   children: React.ReactNode;
 }
@@ -266,7 +289,7 @@ export const GlassSidebar: React.FC<GlassSidebarProps> = ({ className = '', chil
   </aside>
 );
 
-export interface GlassModalProps {
+interface GlassModalProps {
   isOpen: boolean;
   onClose: () => void;
   title?: string;
@@ -275,6 +298,15 @@ export interface GlassModalProps {
   children: React.ReactNode;
   headerRight?: React.ReactNode;
 }
+
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'textarea:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
 
 export const GlassModal: React.FC<GlassModalProps> = ({
   isOpen,
@@ -285,6 +317,10 @@ export const GlassModal: React.FC<GlassModalProps> = ({
   headerRight,
   children,
 }) => {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
   const handleDismiss = () => {
     triggerHaptic('close');
     onClose();
@@ -292,24 +328,67 @@ export const GlassModal: React.FC<GlassModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+
     if (openModalStackCount === 0) {
       previousBodyOverflow = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
     }
     openModalStackCount += 1;
 
+    const focusTimer = window.requestAnimationFrame(() => {
+      const container = dialogRef.current;
+      if (!container) return;
+      if (!container.contains(document.activeElement)) {
+        const focusables = container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
+        if (focusables.length > 0) {
+          focusables[0].focus();
+        } else {
+          container.focus();
+        }
+      }
+    });
+
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         triggerHaptic('close');
         onClose();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const container = dialogRef.current;
+        if (!container) return;
+        const focusables = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+          (el) => el.offsetParent !== null || el === document.activeElement
+        );
+        if (focusables.length === 0) {
+          e.preventDefault();
+          container.focus();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey) {
+          if (document.activeElement === first || !container.contains(document.activeElement)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (document.activeElement === last || !container.contains(document.activeElement)) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => {
+      window.cancelAnimationFrame(focusTimer);
       window.removeEventListener('keydown', handleKey);
       openModalStackCount = Math.max(0, openModalStackCount - 1);
       if (openModalStackCount === 0) {
         document.body.style.overflow = previousBodyOverflow;
+      }
+      if (previousFocusRef.current && document.contains(previousFocusRef.current)) {
+        previousFocusRef.current.focus();
       }
     };
   }, [isOpen, onClose]);
@@ -326,20 +405,24 @@ export const GlassModal: React.FC<GlassModalProps> = ({
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#171613]/55 dark:bg-black/72 backdrop-blur-sm animate-sb-in"
       role="dialog"
       aria-modal="true"
+      aria-labelledby={title ? titleId : undefined}
+      aria-label={!title ? 'Dialog' : undefined}
     >
       <div
-        className={`glass-strong w-full ${maxWidthClass} rounded-t-2xl sm:rounded-2xl overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90dvh] pb-[env(safe-area-inset-bottom)] sm:pb-0 animate-sb-sheet`}
+        ref={dialogRef}
+        tabIndex={-1}
+        className={`glass-strong w-full ${maxWidthClass} rounded-t-2xl sm:rounded-2xl overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90dvh] pb-[env(safe-area-inset-bottom)] sm:pb-0 animate-sb-sheet focus:outline-none`}
       >
         {(title || headerRight) && (
           <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[#171613]/10 dark:border-[#F5EFE3]/10 flex items-center justify-between gap-2.5 bg-[#FFFCF7]/70 dark:bg-[#181714]/88 shrink-0">
             <div className="min-w-0">
               {title && (
-                <h2 className="font-serif font-bold text-base sm:text-lg text-[#171613] dark:text-[#F5EFE3] truncate">
+                <h2 id={titleId} className="font-serif font-bold text-base sm:text-lg text-[#171613] dark:text-[#F5EFE3] truncate">
                   {title}
                 </h2>
               )}
               {subtitle && (
-                <p className="text-[11px] text-[#82796F] dark:text-[#A89F95] truncate mt-0.5">{subtitle}</p>
+                <p className="text-[11px] text-[#635B52] dark:text-[#A89F95] truncate mt-0.5">{subtitle}</p>
               )}
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -361,110 +444,7 @@ export const GlassModal: React.FC<GlassModalProps> = ({
   );
 };
 
-export interface GlassDropdownOption {
-  value: string;
-  label: string;
-  icon?: React.ReactNode;
-}
-
-export interface GlassDropdownProps {
-  value: string;
-  options: GlassDropdownOption[];
-  onChange: (value: string) => void;
-  label?: string;
-  className?: string;
-}
-
-export const GlassDropdown: React.FC<GlassDropdownProps> = ({
-  value,
-  options,
-  onChange,
-  label,
-  className = '',
-}) => {
-  const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const activeOption = options.find((o) => o.value === value) || options[0];
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, []);
-
-  return (
-    <div ref={containerRef} className={`relative ${className}`}>
-      {label && (
-        <span className="block text-[11px] font-semibold uppercase tracking-wide text-[#82796F] dark:text-[#A89F95] mb-1.5">
-          {label}
-        </span>
-      )}
-      <button
-        type="button"
-        onClick={() => {
-          triggerHaptic('tap');
-          setOpen((o) => !o);
-        }}
-        className="w-full min-h-[42px] px-3.5 py-2 rounded-xl glass-input flex items-center justify-between gap-2 text-xs md:text-sm font-medium text-[#171613] dark:text-[#F5EFE3] cursor-pointer"
-        aria-expanded={open}
-        aria-haspopup="listbox"
-      >
-        <span className="flex items-center gap-2 truncate">
-          {activeOption?.icon}
-          <span className="truncate">{activeOption?.label}</span>
-        </span>
-        <ChevronDown className={`w-4 h-4 text-[#82796F] dark:text-[#A89F95] transition-transform ${open ? 'rotate-180' : ''}`} />
-      </button>
-
-      {open && (
-        <div
-          role="listbox"
-          className="absolute left-0 right-0 mt-1.5 z-40 glass-strong rounded-xl p-1.5 shadow-xl max-h-60 overflow-y-auto animate-sb-in"
-        >
-          {options.map((opt) => {
-            const selected = opt.value === value;
-            return (
-              <button
-                key={opt.value}
-                role="option"
-                aria-selected={selected}
-                type="button"
-                onClick={() => {
-                  triggerHaptic('tap');
-                  onChange(opt.value);
-                  setOpen(false);
-                }}
-                className={`w-full min-h-[38px] px-3 py-2 rounded-lg text-left text-xs flex items-center gap-2 transition-colors cursor-pointer ${
-                  selected
-                    ? 'bg-[#D98BA5]/25 text-[#171613] dark:text-[#F5EFE3] font-semibold'
-                    : 'text-[#171613] dark:text-[#F5EFE3] hover:bg-[#E8DDCC]/60 dark:hover:bg-[#2A2722]'
-                }`}
-              >
-                {opt.icon}
-                <span className="truncate">{opt.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-};
-
-export interface GlassNotificationProps {
+interface GlassNotificationProps {
   message: string | null;
   tone?: 'default' | 'success' | 'error';
   onDismiss?: () => void;
@@ -504,7 +484,7 @@ export const GlassNotification: React.FC<GlassNotificationProps> = ({
             onDismiss();
           }}
           aria-label="Dismiss notification"
-          className="text-[#F5EFE3]/65 hover:text-[#F5EFE3] p-1 rounded-lg cursor-pointer"
+          className="text-[#F5EFE3]/75 hover:text-[#F5EFE3] p-1 rounded-lg cursor-pointer"
         >
           <X className="w-3.5 h-3.5" />
         </button>
@@ -512,33 +492,3 @@ export const GlassNotification: React.FC<GlassNotificationProps> = ({
     </div>
   );
 };
-
-export interface GlassFloatingActionButtonProps
-  extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  icon: React.ReactNode;
-  label?: string;
-}
-
-export const GlassFloatingActionButton: React.FC<GlassFloatingActionButtonProps> = ({
-  icon,
-  label,
-  className = '',
-  onClick,
-  ...props
-}) => (
-  <button
-    type="button"
-    aria-label={label || 'Create'}
-    onClick={(e) => {
-      triggerHaptic('tap');
-      onClick?.(e);
-    }}
-    className={`glass-pink text-[#171613] rounded-xl flex items-center justify-center gap-2 transition-all hover:brightness-[1.04] active:scale-95 cursor-pointer ${
-      label ? 'h-11 px-4 font-semibold text-xs' : 'w-11 h-11'
-    } ${className}`}
-    {...props}
-  >
-    {icon}
-    {label && <span>{label}</span>}
-  </button>
-);

@@ -194,7 +194,7 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
         const originMarker = L.marker(routeOrigin.coordinates, { icon: originIcon });
         originMarker.bindPopup(
           buildPopupElement({
-            eyebrow: { text: 'Starting Point', color: '#C4718E' },
+            eyebrow: { text: 'Starting Point', color: '#9E4B68' },
             title: routeOrigin.name,
           })
         );
@@ -221,7 +221,7 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
         const destMarker = L.marker(routeDestination.coordinates, { icon: destIcon });
         destMarker.bindPopup(
           buildPopupElement({
-            eyebrow: { text: 'Destination', color: '#82796F' },
+            eyebrow: { text: 'Destination', color: '#635B52' },
             title: routeDestination.name,
           })
         );
@@ -289,9 +289,9 @@ export const LeafletMap: React.FC<LeafletMapProps> = ({
         buildPopupElement({
           eyebrow:
             m.pinVariant === 'pinned'
-              ? { text: 'Pinned Location', color: '#C4718E' }
+              ? { text: 'Pinned Location', color: '#9E4B68' }
               : m.pinVariant === 'saved'
-              ? { text: 'Saved Location', color: '#82796F' }
+              ? { text: 'Saved Location', color: '#635B52' }
               : undefined,
           title: m.name,
           description: m.description,

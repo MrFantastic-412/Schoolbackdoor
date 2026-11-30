@@ -12,6 +12,7 @@ import {
   MessageSquarePlus,
   Pencil,
   Pin,
+  RefreshCw,
   Search,
   Send,
   Trash2,
@@ -73,6 +74,8 @@ interface ChatsPageProps {
   onViewUserProfile?: (userId: string) => void;
   onRefreshChats?: () => void;
   isLoading?: boolean;
+  chatsError?: string | null;
+  onRetryChats?: () => void;
 }
 
 const getConversationKind = (conv: Conversation): 'direct' | 'group' => {
@@ -120,15 +123,15 @@ const ConversationRow: React.FC<ConversationRowProps> = memo(({ conv, isSelected
       <div className="flex-1 min-w-0">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-bold text-[#171613] dark:text-[#F5EFE3] truncate">{conv.title}</span>
-          <span className="text-[10px] font-mono tabular-nums text-[#82796F] dark:text-[#A89F95] shrink-0">{conv.timestamp}</span>
+          <span className="text-[10px] font-mono tabular-nums text-[#635B52] dark:text-[#A89F95] shrink-0">{conv.timestamp}</span>
         </div>
         <div className="flex items-center justify-between gap-2 mt-0.5">
-          <span className="flex items-center gap-1 min-w-0 text-[11px] text-[#82796F] dark:text-[#A89F95]">
+          <span className="flex items-center gap-1 min-w-0 text-[11px] text-[#635B52] dark:text-[#A89F95]">
             {showDirectReceipt && (
               lastMsg?.status === 'read' ? (
-                <CheckCheck className="w-3.5 h-3.5 text-[#C4718E] dark:text-[#E5A4BA] shrink-0" aria-label="Read" />
+                <CheckCheck className="w-3.5 h-3.5 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0" aria-label="Read" />
               ) : (
-                <Check className="w-3.5 h-3.5 text-[#82796F] dark:text-[#A89F95] shrink-0" aria-label="Sent" />
+                <Check className="w-3.5 h-3.5 text-[#635B52] dark:text-[#A89F95] shrink-0" aria-label="Sent" />
               )
             )}
             <span className="truncate">{conv.lastMessage || conv.subtitle || 'No messages yet'}</span>
@@ -200,7 +203,7 @@ const MessageBubble: React.FC<MessageBubbleProps> = memo(
             type="button"
             disabled={isDirectChat || !msg.senderId || !onViewUserProfile}
             onClick={() => !isDirectChat && msg.senderId && onViewUserProfile?.(msg.senderId)}
-            className={`inline-flex items-center gap-1.5 text-[11px] font-medium text-[#82796F] dark:text-[#A89F95] mb-1 px-0.5 ${
+            className={`inline-flex items-center gap-1.5 text-[11px] font-medium text-[#635B52] dark:text-[#A89F95] mb-1 px-0.5 ${
               !isDirectChat && msg.senderId && onViewUserProfile
                 ? 'hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer'
                 : 'cursor-default'
@@ -286,17 +289,20 @@ const MessageBubble: React.FC<MessageBubbleProps> = memo(
           {msg.images && msg.images.length > 0 && (
             <div className="flex flex-col gap-1.5 mt-1">
               {msg.images.map((imgUrl, imgIdx) => (
-                <div
+                <button
                   key={imgIdx}
+                  type="button"
                   onClick={() =>
                     onOpenLightbox(msg.images!, imgIdx, `${msg.senderName}'s shared photo`)
                   }
-                  className="relative rounded-xl overflow-hidden max-w-[280px] sm:max-w-[320px] max-h-64 cursor-pointer group"
+                  aria-label={`View photo ${imgIdx + 1} from ${msg.senderName}`}
+                  className="relative block rounded-xl overflow-hidden w-full max-w-[280px] sm:max-w-[320px] aspect-[4/3] cursor-pointer group text-left bg-[#171613]/5 dark:bg-white/5"
                 >
                   <img
                     src={getThumbnailUrl(imgUrl)}
-                    alt="Chat attachment"
-                    className="w-full h-auto object-cover max-h-60 transition-transform duration-200 group-hover:scale-[1.02]"
+                    alt={`Photo attachment ${imgIdx + 1} from ${msg.senderName}`}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
                     loading="lazy"
                     decoding="async"
                     onError={(e) => {
@@ -307,7 +313,7 @@ const MessageBubble: React.FC<MessageBubbleProps> = memo(
                       }
                     }}
                   />
-                </div>
+                </button>
               ))}
             </div>
           )}
@@ -357,7 +363,7 @@ const MessageBubble: React.FC<MessageBubbleProps> = memo(
           )}
         </div>
 
-        <div className="flex items-center gap-2 text-[10px] font-mono tabular-nums text-[#82796F] dark:text-[#A89F95] mt-0.5 px-1">
+        <div className="flex items-center gap-2 text-[10px] font-mono tabular-nums text-[#635B52] dark:text-[#A89F95] mt-0.5 px-1">
           <span>
             {msg.timestamp}
             {msg.isEdited ? ' · edited' : ''}
@@ -367,7 +373,7 @@ const MessageBubble: React.FC<MessageBubbleProps> = memo(
               {msg.status === 'sending' && <Loader2 className="w-2.5 h-2.5 animate-spin" />}
               {msg.status === 'read' && isDirectChat && (
                 <span
-                  className="inline-flex items-center gap-0.5 text-[#C4718E] dark:text-[#E5A4BA] font-semibold"
+                  className="inline-flex items-center gap-0.5 text-[#9E4B68] dark:text-[#E5A4BA] font-semibold"
                   title={msg.readAt ? `Read (${msg.readAt})` : 'Read'}
                   aria-label="Read"
                 >
@@ -378,20 +384,20 @@ const MessageBubble: React.FC<MessageBubbleProps> = memo(
               {msg.status === 'sent' && (
                 isDirectChat ? (
                   <span
-                    className="inline-flex items-center gap-0.5 text-[#82796F] dark:text-[#A89F95]"
+                    className="inline-flex items-center gap-0.5 text-[#635B52] dark:text-[#A89F95]"
                     aria-label="Sent"
                   >
                     <Check className="w-3 h-3" />
                     <span>Sent</span>
                   </span>
                 ) : (
-                  <span className="text-[#C4718E] dark:text-[#E5A4BA]">✓</span>
+                  <span className="text-[#9E4B68] dark:text-[#E5A4BA]">✓</span>
                 )
               )}
               {msg.status === 'failed' && (
                 <button
                   onClick={() => onRetry(msg)}
-                  className="flex items-center gap-1 text-[#C4718E] dark:text-[#E5A4BA] hover:underline cursor-pointer font-bold"
+                  className="flex items-center gap-1 text-[#9E4B68] dark:text-[#E5A4BA] hover:underline cursor-pointer font-bold"
                 >
                   <AlertCircle className="w-2.5 h-2.5" />
                   <span>Retry</span>
@@ -422,7 +428,7 @@ const MessageBubble: React.FC<MessageBubbleProps> = memo(
                     type="button"
                     disabled={isDeleting}
                     onClick={() => onDelete(msg.id)}
-                    className="px-1.5 py-0.5 rounded bg-[#C4718E] text-[#FFFCF7] text-[10px] font-semibold cursor-pointer"
+                    className="px-1.5 py-0.5 rounded bg-[#9E4B68] text-[#FFFCF7] text-[10px] font-semibold cursor-pointer"
                   >
                     {isDeleting ? '...' : 'Delete'}
                   </button>
@@ -444,7 +450,7 @@ const MessageBubble: React.FC<MessageBubbleProps> = memo(
                   }}
                   aria-label="Delete message"
                   title="Delete message"
-                  className="p-1 rounded hover:bg-[#F6E2E6] dark:hover:bg-[#D98BA5]/20 hover:text-[#C4718E] cursor-pointer"
+                  className="p-1 rounded hover:bg-[#F6E2E6] dark:hover:bg-[#D98BA5]/20 hover:text-[#9E4B68] cursor-pointer"
                 >
                   <Trash2 className="w-2.5 h-2.5" />
                 </button>
@@ -472,6 +478,8 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
   onViewUserProfile,
   onRefreshChats,
   isLoading = false,
+  chatsError = null,
+  onRetryChats,
 }) => {
   const [localConvId, setLocalConvId] = useState<string>(conversations[0]?.id || '');
   const activeConvId = selectedConvId ?? (localConvId || conversations[0]?.id || '');
@@ -567,6 +575,51 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
     typeof document !== 'undefined' ? document.visibilityState !== 'hidden' : true
   );
   const lastMarkedReadRef = useRef<{ convId: string; lastIncomingId: string | null } | null>(null);
+  const lastScrolledBottomKeyRef = useRef<string>('');
+  const imageErrorTimerRef = useRef<number | null>(null);
+  const imageSuccessTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (imageErrorTimerRef.current) window.clearTimeout(imageErrorTimerRef.current);
+      if (imageSuccessTimerRef.current) window.clearTimeout(imageSuccessTimerRef.current);
+    };
+  }, []);
+  const [olderMessagesByChat, setOlderMessagesByChat] = useState<Record<string, Message[]>>({});
+  const [hasMoreOlderByChat, setHasMoreOlderByChat] = useState<Record<string, boolean>>({});
+  const [loadingOlderChatId, setLoadingOlderChatId] = useState<string | null>(null);
+  const [olderHistoryError, setOlderHistoryError] = useState<string | null>(null);
+
+  const displayedMessages = useMemo(() => {
+    if (!activeConversation) return [];
+    const liveIds = new Set(activeConversation.messages.map((m) => m.id));
+    const older = (olderMessagesByChat[activeConversation.id] || []).filter((m) => !liveIds.has(m.id));
+    return [...older, ...activeConversation.messages];
+  }, [activeConversation, olderMessagesByChat]);
+
+  const handleLoadEarlierMessages = useCallback(async () => {
+    if (!activeConversation || loadingOlderChatId) return;
+    const chatId = activeConversation.id;
+    setLoadingOlderChatId(chatId);
+    setOlderHistoryError(null);
+    try {
+      const page = await api.getChatMessagesPaginated(chatId, {
+        limit: 60,
+        offset: displayedMessages.length,
+      });
+      const olderBatch = page.messages || [];
+      setOlderMessagesByChat((prev) => {
+        const existing = prev[chatId] || [];
+        const existingIds = new Set(existing.map((m) => m.id));
+        const freshOlder = olderBatch.filter((m) => !existingIds.has(m.id));
+        return { ...prev, [chatId]: [...freshOlder, ...existing] };
+      });
+      setHasMoreOlderByChat((prev) => ({ ...prev, [chatId]: Boolean(page.hasMore) }));
+    } catch (err: any) {
+      setOlderHistoryError(err?.message || 'Unable to load earlier messages.');
+    } finally {
+      setLoadingOlderChatId(null);
+    }
+  }, [activeConversation, displayedMessages.length, loadingOlderChatId]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -584,12 +637,20 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
   }, []);
 
   useEffect(() => {
-    messageEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [activeConversation?.messages]);
+    if (!activeConversation) return;
+    const msgs = activeConversation.messages || [];
+    const lastMsg = msgs[msgs.length - 1];
+    const bottomKey = `${activeConversation.id}:${lastMsg?.id || lastMsg?.clientId || ''}:${msgs.length}`;
+    if (lastScrolledBottomKeyRef.current !== bottomKey) {
+      lastScrolledBottomKeyRef.current = bottomKey;
+      messageEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [activeConversation]);
 
   useEffect(() => {
     setEditingMessageId(null);
     setEditDraft('');
+    setOlderHistoryError(null);
     composerMention.dismiss();
   }, [activeConvId]);
 
@@ -686,7 +747,8 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
       if (error) {
         triggerHaptic('error');
         setImageError(error);
-        setTimeout(() => setImageError(null), 6500);
+        if (imageErrorTimerRef.current) window.clearTimeout(imageErrorTimerRef.current);
+        imageErrorTimerRef.current = window.setTimeout(() => setImageError(null), 6500);
         return;
       }
 
@@ -709,12 +771,14 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
           uploadedUrls.length === 1 ? 'Photo ready to send.' : `${uploadedUrls.length} photos ready to send.`
         );
         triggerHaptic('success');
-        setTimeout(() => setImageSuccess(null), 3000);
+        if (imageSuccessTimerRef.current) window.clearTimeout(imageSuccessTimerRef.current);
+        imageSuccessTimerRef.current = window.setTimeout(() => setImageSuccess(null), 3000);
       }
     } catch (err: unknown) {
       triggerHaptic('error');
       setImageError(err instanceof Error ? err.message : 'Failed to upload image.');
-      setTimeout(() => setImageError(null), 6500);
+      if (imageErrorTimerRef.current) window.clearTimeout(imageErrorTimerRef.current);
+      imageErrorTimerRef.current = window.setTimeout(() => setImageError(null), 6500);
     } finally {
       setIsUploadingImage(false);
       setUploadProgress(0);
@@ -789,7 +853,7 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
           <div className="p-4 pb-3 flex items-center justify-between gap-2">
             <div>
               <h1 className="font-serif text-2xl font-bold text-[#171613] dark:text-[#F5EFE3] leading-none">Chats</h1>
-              <p className="text-[11px] text-[#82796F] dark:text-[#A89F95] mt-1">Study groups & direct messages</p>
+              <p className="text-[11px] text-[#635B52] dark:text-[#A89F95] mt-1">Study groups & direct messages</p>
             </div>
             <button
               type="button"
@@ -806,13 +870,13 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
 
           <div className="px-4 pb-3 space-y-2.5 border-b border-[#171613]/8 dark:border-[#F5EFE3]/10">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[#82796F] dark:text-[#A89F95] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-[#635B52] dark:text-[#A89F95] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={chatSearch}
                 onChange={(e) => setChatSearch(e.target.value)}
                 placeholder="Search conversations..."
-                className="w-full pl-9 pr-3.5 py-2.5 rounded-xl glass-input text-xs text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#82796F] dark:placeholder:text-[#A89F95]"
+                className="w-full pl-9 pr-3.5 py-2.5 rounded-xl glass-input text-xs text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#635B52] dark:placeholder:text-[#A89F95]"
               />
             </div>
 
@@ -828,12 +892,30 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
             />
           </div>
 
-          <div className="px-4 py-1.5 bg-[#E8DDCC]/40 dark:bg-[#23211C]/75 border-b border-[#171613]/8 dark:border-[#F5EFE3]/10 text-[10px] text-[#82796F] dark:text-[#A89F95] font-mono flex items-center gap-1.5">
-            <Clock className="w-3 h-3 text-[#C4718E] shrink-0" />
+          <div className="px-4 py-1.5 bg-[#E8DDCC]/40 dark:bg-[#23211C]/75 border-b border-[#171613]/8 dark:border-[#F5EFE3]/10 text-[10px] text-[#635B52] dark:text-[#A89F95] font-mono flex items-center gap-1.5">
+            <Clock className="w-3 h-3 text-[#9E4B68] shrink-0" />
             <span>Messages expire automatically after 72h</span>
           </div>
 
           <div className="flex-1 overflow-y-auto divide-y divide-[#171613]/6 dark:divide-[#F5EFE3]/8">
+            {chatsError && (
+              <div className="p-3 m-3 rounded-xl bg-[#F6E2E6] dark:bg-[#D98BA5]/20 border border-[#D98BA5] text-xs flex items-center justify-between gap-2 text-[#171613] dark:text-[#F5EFE3]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlertCircle className="w-4 h-4 text-[#9E4B68] shrink-0" />
+                  <span className="truncate">{chatsError}</span>
+                </div>
+                {onRetryChats && (
+                  <button
+                    type="button"
+                    onClick={onRetryChats}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#171613] text-[#F5EFE3] text-[11px] font-medium shrink-0 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>Retry</span>
+                  </button>
+                )}
+              </div>
+            )}
             {isLoading && conversations.length === 0 ? (
               <ChatThreadSkeleton />
             ) : filteredConversations.length > 0 ? (
@@ -846,7 +928,7 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
                 />
               ))
             ) : (
-              <div className="p-8 text-center text-xs text-[#82796F] dark:text-[#A89F95]">
+              <div className="p-8 text-center text-xs text-[#635B52] dark:text-[#A89F95]">
                 No conversations match your current filter.
               </div>
             )}
@@ -887,7 +969,7 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
                     <span className="text-sm font-semibold text-[#171613] dark:text-[#F5EFE3] truncate">
                       {activeConversation.title}
                     </span>
-                    <span className="text-[11px] text-[#82796F] dark:text-[#A89F95] truncate">
+                    <span className="text-[11px] text-[#635B52] dark:text-[#A89F95] truncate">
                       {activeConversation.subtitle} · {activeConversation.handle}
                     </span>
                   </div>
@@ -903,13 +985,46 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
 
               {/* Message Viewport */}
               <div className="flex-1 p-4 overflow-y-auto flex flex-col gap-3">
-                <div className="text-center my-1">
-                  <span className="text-[10px] uppercase tracking-wider text-[#82796F] dark:text-[#A89F95] bg-[#FFFCF7]/75 dark:bg-[#1E1C18] px-3 py-1 rounded-lg border border-[#171613]/10 dark:border-[#F5EFE3]/12">
+                <div className="text-center my-1 flex flex-col items-center gap-2">
+                  <span className="text-[10px] uppercase tracking-wider text-[#635B52] dark:text-[#A89F95] bg-[#FFFCF7]/75 dark:bg-[#1E1C18] px-3 py-1 rounded-lg border border-[#171613]/10 dark:border-[#F5EFE3]/12">
                     72h Ephemeral Campus Session
                   </span>
+                  {olderHistoryError && (
+                    <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#F6E2E6] dark:bg-[#D98BA5]/20 border border-[#D98BA5] text-[11px] text-[#171613] dark:text-[#F5EFE3]">
+                      <span>{olderHistoryError}</span>
+                      <button
+                        type="button"
+                        onClick={handleLoadEarlierMessages}
+                        className="underline font-semibold cursor-pointer"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  )}
+                  {(hasMoreOlderByChat[activeConversation.id] === true ||
+                    (hasMoreOlderByChat[activeConversation.id] === undefined &&
+                      displayedMessages.length >= 60)) && (
+                    <button
+                      type="button"
+                      disabled={loadingOlderChatId === activeConversation.id}
+                      onClick={handleLoadEarlierMessages}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl glass-subtle border border-[#171613]/12 dark:border-[#F5EFE3]/12 text-[11px] font-medium text-[#171613] dark:text-[#F5EFE3] hover:bg-[#FFFCF7] dark:hover:bg-[#23211C] cursor-pointer disabled:opacity-50"
+                    >
+                      {loadingOlderChatId === activeConversation.id ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Clock className="w-3 h-3 text-[#9E4B68]" />
+                      )}
+                      <span>
+                        {loadingOlderChatId === activeConversation.id
+                          ? 'Loading earlier messages...'
+                          : 'Load earlier messages'}
+                      </span>
+                    </button>
+                  )}
                 </div>
 
-                {activeConversation.messages.map((msg) => (
+                {displayedMessages.map((msg) => (
                   <MessageBubble
                     key={msg.id || msg.clientId}
                     msg={msg}
@@ -941,10 +1056,10 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
                 <div className="mx-3 mb-2 px-3 py-2 glass-strong rounded-2xl flex flex-col gap-1.5 text-xs text-[#171613] dark:text-[#F5EFE3]">
                   <div className="flex items-center justify-between">
                     <span className="flex items-center gap-2">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#C4718E]" />
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#9E4B68]" />
                       {uploadStatusLabel}
                     </span>
-                    <span className="font-mono tabular-nums text-[11px] text-[#82796F] dark:text-[#A89F95]">{uploadProgress}%</span>
+                    <span className="font-mono tabular-nums text-[11px] text-[#635B52] dark:text-[#A89F95]">{uploadProgress}%</span>
                   </div>
                   <div className="w-full h-1 bg-[#E8DDCC] dark:bg-[#2E2B25] rounded-full overflow-hidden">
                     <div
@@ -976,7 +1091,7 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
                       </div>
                     ))}
                   </div>
-                  <span className="font-mono text-[10px] text-[#82796F] dark:text-[#A89F95]">
+                  <span className="font-mono text-[10px] text-[#635B52] dark:text-[#A89F95]">
                     {attachedImages.length}/{MAX_ATTACHMENTS_POST} photos ready
                   </span>
                 </div>
@@ -995,7 +1110,7 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
                       setAttachedLocation(null);
                     }}
                     aria-label="Remove location"
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-[#82796F] dark:text-[#A89F95] hover:bg-[#E8DDCC] dark:hover:bg-[#23211C] cursor-pointer"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-[#635B52] dark:text-[#A89F95] hover:bg-[#E8DDCC] dark:hover:bg-[#23211C] cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -1004,7 +1119,7 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
 
               {imageSuccess && !imageError && (
                 <div className="mx-3 mb-2 px-3 py-1.5 rounded-xl glass-subtle text-[#171613] dark:text-[#F5EFE3] text-[11px] flex items-center gap-1.5">
-                  <Check className="w-3.5 h-3.5 text-[#C4718E] shrink-0" />
+                  <Check className="w-3.5 h-3.5 text-[#9E4B68] shrink-0" />
                   <span>{imageSuccess}</span>
                 </div>
               )}
@@ -1020,7 +1135,7 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
 
               {savedLocations.length > 0 && !attachedLocation && (
                 <div className="mx-3 mb-1.5 flex items-center gap-1.5 overflow-x-auto scrollbar-none">
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-[#82796F] dark:text-[#A89F95] shrink-0">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-[#635B52] dark:text-[#A89F95] shrink-0">
                     Spots:
                   </span>
                   {savedLocations.slice(0, 5).map((item) => (
@@ -1044,7 +1159,7 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
                       {item.isPinned ? (
                         <Pin className="w-3 h-3 fill-current text-[#D98BA5]" />
                       ) : (
-                        <Bookmark className="w-3 h-3 text-[#C4718E]" />
+                        <Bookmark className="w-3 h-3 text-[#9E4B68]" />
                       )}
                       <span className="max-w-[130px] truncate">{item.displayName}</span>
                     </button>
@@ -1122,7 +1237,7 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
                   }}
                   onBlur={() => window.setTimeout(composerMention.dismiss, 160)}
                   placeholder={`Message ${activeConversation.title} (type @ to mention)...`}
-                  className="flex-1 bg-transparent px-2 py-2 text-xs md:text-sm text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#82796F] dark:placeholder:text-[#A89F95] focus:outline-none min-w-0"
+                  className="flex-1 bg-transparent px-2 py-2 text-xs md:text-sm text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#635B52] dark:placeholder:text-[#A89F95] focus:outline-none min-w-0"
                 />
 
                 <button
@@ -1137,12 +1252,12 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
                   <Send className="w-4 h-4" />
                 </button>
               </form>
-              <div className="px-4 pb-2 text-[10px] font-mono text-[#82796F] dark:text-[#A89F95]">
+              <div className="px-4 pb-2 text-[10px] font-mono text-[#635B52] dark:text-[#A89F95]">
                 Up to {MAX_ATTACHMENTS_POST} photos · {IMAGE_UPLOAD_GUIDANCE}
               </div>
             </>
           ) : (
-            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-xs text-[#82796F] dark:text-[#A89F95] gap-3">
+            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-xs text-[#635B52] dark:text-[#A89F95] gap-3">
               <Users className="w-8 h-8 text-[#D98BA5]" />
               <span>Select a conversation or start a direct chat with a coursemate</span>
               <GlassButton variant="pink" size="sm" onClick={() => setIsNewChatModalOpen(true)}>

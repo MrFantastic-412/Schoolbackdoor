@@ -29,6 +29,15 @@ export function computePostExpiresAtMs(createdAt: string | null | undefined): nu
   return Number.isFinite(ms) ? ms + POST_EPHEMERAL_TTL_MS : 0;
 }
 
+function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
 export interface StoredPollDefinition {
   question?: string;
   options: Array<{ id: string; label: string }>;
@@ -294,7 +303,9 @@ export const postService = {
               JOIN users u ON u.id = p.author_id
               JOIN user_profiles pr ON pr.user_id = u.id
               LEFT JOIN communities cm ON cm.id = p.community_id
-              WHERE COALESCE(p.is_hidden, 0) = 0
+              WHERE p.deleted_at IS NULL
+                AND u.status = 'active'
+                AND COALESCE(p.is_hidden, 0) = 0
                 AND p.created_at >= datetime('now', '-72 hours')
                 ${filterSql}
               ORDER BY p.created_at DESC
@@ -322,9 +333,9 @@ export const postService = {
     let visibleRows = activeRows;
     const viewerContext = feedRankingService.getViewerContext(currentUserId);
     const isAdmin = viewerRole === 'admin';
+    let blockedIds = new Set<string>();
 
     if (visibleRows.length > 0) {
-      let blockedIds = new Set<string>();
       if (currentUserId) {
         blockedIds = withReadConnection((conn) => {
           const bRows = conn
@@ -388,6 +399,7 @@ export const postService = {
     const commentsByPost = new Map<string, any[]>();
     const likedPostIds = new Set<string>();
     const repostedPostIds = new Set<string>();
+    const savedPostIds = new Set<string>();
 
     withReadConnection((conn) => {
       const allComments = conn
@@ -412,14 +424,18 @@ export const postService = {
             pr.avatar_thumb_url as author_avatar_thumb_url,
             pr.verified as author_verified
           FROM comments c
+          JOIN users cu ON cu.id = c.author_id
           JOIN user_profiles pr ON pr.user_id = c.author_id
           WHERE c.post_id IN (${placeholders})
+            AND c.deleted_at IS NULL
+            AND cu.status = 'active'
           ORDER BY c.created_at ASC
         `
         )
         .all(...postIds) as any[];
 
       for (const c of allComments) {
+        if (currentUserId && !isAdmin && blockedIds.has(c.author_id)) continue;
         if (!commentsByPost.has(c.post_id)) {
           commentsByPost.set(c.post_id, []);
         }
@@ -462,6 +478,11 @@ export const postService = {
           .prepare(`SELECT post_id FROM post_reposts WHERE user_id = ? AND post_id IN (${placeholders})`)
           .all(currentUserId, ...postIds) as Array<{ post_id: string }>;
         for (const rr of repostRows) repostedPostIds.add(rr.post_id);
+
+        const savedRows = conn
+          .prepare(`SELECT post_id FROM saved_posts WHERE user_id = ? AND post_id IN (${placeholders})`)
+          .all(currentUserId, ...postIds) as Array<{ post_id: string }>;
+        for (const sr of savedRows) savedPostIds.add(sr.post_id);
       }
     });
 
@@ -534,7 +555,7 @@ export const postService = {
         rankingReason: ranked.rankingReason,
         isLiked: likedPostIds.has(post.id),
         isReposted: repostedPostIds.has(post.id),
-        isSaved: false,
+        isSaved: savedPostIds.has(post.id),
         isAnonymous: isAnon,
         operatorNote:
           isAnon && (isAuthor || isPrivilegedOperator)
@@ -549,8 +570,8 @@ export const postService = {
         isFeatured: Boolean(post.is_featured),
         isAdminPost: Boolean(post.is_admin_post),
         distributionScope: post.distribution_scope || 'standard',
-        location: post.location_json ? JSON.parse(post.location_json) : undefined,
-        images: post.images_json ? JSON.parse(post.images_json) : undefined,
+        location: safeJsonParse(post.location_json, undefined),
+        images: safeJsonParse(post.images_json, undefined),
         poll: pollsByPost.get(post.id),
         comments,
       };
@@ -633,16 +654,20 @@ export const postService = {
           pr.verified as author_verified,
           pr.is_private as author_is_private,
           CASE WHEN l.id IS NOT NULL THEN 1 ELSE 0 END as is_liked,
-          CASE WHEN rp.id IS NOT NULL THEN 1 ELSE 0 END as is_reposted
+          CASE WHEN rp.id IS NOT NULL THEN 1 ELSE 0 END as is_reposted,
+          CASE WHEN sp.id IS NOT NULL THEN 1 ELSE 0 END as is_saved
         FROM posts p
         JOIN users u ON u.id = p.author_id
         JOIN user_profiles pr ON pr.user_id = u.id
         LEFT JOIN likes l ON l.post_id = p.id AND l.user_id = ?
         LEFT JOIN post_reposts rp ON rp.post_id = p.id AND rp.user_id = ?
+        LEFT JOIN saved_posts sp ON sp.post_id = p.id AND sp.user_id = ?
         WHERE p.id = ?
+          AND p.deleted_at IS NULL
+          AND u.status = 'active'
           AND COALESCE(p.is_hidden, 0) = 0
           AND p.created_at >= datetime('now', '-72 hours')
-      `).get(currentUserId, currentUserId, postId) as any;
+      `).get(currentUserId, currentUserId, currentUserId, postId) as any;
 
       if (!post || computePostExpiresAtMs(post.created_at) <= Date.now()) return null;
 
@@ -678,10 +703,22 @@ export const postService = {
           pr.avatar_url as author_avatar_url, pr.avatar_thumb_url as author_avatar_thumb_url,
           pr.verified as author_verified
         FROM comments c
+        JOIN users cu ON cu.id = c.author_id
         JOIN user_profiles pr ON pr.user_id = c.author_id
         WHERE c.post_id = ?
+          AND c.deleted_at IS NULL
+          AND cu.status = 'active'
+          ${
+            currentUserId && !isAdmin
+              ? `AND c.author_id NOT IN (
+                   SELECT blocked_id FROM user_blocks WHERE blocker_id = ?
+                   UNION
+                   SELECT blocker_id FROM user_blocks WHERE blocked_id = ?
+                 )`
+              : ''
+          }
         ORDER BY c.created_at ASC
-      `).all(postId) as any[];
+      `).all(...(currentUserId && !isAdmin ? [postId, currentUserId, currentUserId] : [postId])) as any[];
 
       return { post, comments };
     });
@@ -737,7 +774,7 @@ export const postService = {
         }).areaLabel || undefined,
       isLiked: Boolean(post.is_liked),
       isReposted: Boolean(post.is_reposted),
-      isSaved: false,
+      isSaved: Boolean(post.is_saved),
       isAnonymous: isAnon,
       operatorNote:
         isAnon && (isAuthor || isPrivilegedOperator)
@@ -752,8 +789,8 @@ export const postService = {
       isFeatured: Boolean(post.is_featured),
       isAdminPost: Boolean(post.is_admin_post),
       distributionScope: post.distribution_scope || 'standard',
-      location: post.location_json ? JSON.parse(post.location_json) : undefined,
-      images: post.images_json ? JSON.parse(post.images_json) : undefined,
+      location: safeJsonParse(post.location_json, undefined),
+      images: safeJsonParse(post.images_json, undefined),
       poll: pollsByPost.get(post.id),
       comments: comments.map((c) => {
         let parsedImages: string[] | undefined = undefined;
@@ -831,8 +868,11 @@ export const postService = {
           pr.avatar_thumb_url,
           pr.verified as author_verified
         FROM posts p
+        JOIN users u ON u.id = p.author_id
         JOIN user_profiles pr ON pr.user_id = p.author_id
         WHERE p.author_id = ?
+          AND p.deleted_at IS NULL
+          AND u.status = 'active'
           AND COALESCE(p.is_hidden, 0) = 0
           AND COALESCE(p.is_anonymous, 0) = 0
           AND p.created_at >= datetime('now', '-72 hours')
@@ -856,10 +896,22 @@ export const postService = {
           pr.avatar_url as author_avatar_url, pr.avatar_thumb_url as author_avatar_thumb_url,
           pr.verified as author_verified
         FROM comments c
+        JOIN users cu ON cu.id = c.author_id
         JOIN user_profiles pr ON pr.user_id = c.author_id
         WHERE c.post_id IN (${placeholders})
+          AND c.deleted_at IS NULL
+          AND cu.status = 'active'
+          ${
+            viewerId && !isAdmin
+              ? `AND c.author_id NOT IN (
+                   SELECT blocked_id FROM user_blocks WHERE blocker_id = ?
+                   UNION
+                   SELECT blocker_id FROM user_blocks WHERE blocked_id = ?
+                 )`
+              : ''
+          }
         ORDER BY c.created_at ASC
-      `).all(...postIds) as any[];
+      `).all(...(viewerId && !isAdmin ? [...postIds, viewerId, viewerId] : postIds)) as any[];
 
       const allTexts: string[] = activeRows.map((p) => p.content).filter(Boolean);
       for (const c of allComments) {
@@ -896,6 +948,7 @@ export const postService = {
 
       const likedIds = new Set<string>();
       const repostedIds = new Set<string>();
+      const savedIds = new Set<string>();
       if (viewerId) {
         const likes = conn
           .prepare(`SELECT post_id FROM likes WHERE user_id = ? AND post_id IN (${placeholders})`)
@@ -906,6 +959,11 @@ export const postService = {
           .prepare(`SELECT post_id FROM post_reposts WHERE user_id = ? AND post_id IN (${placeholders})`)
           .all(viewerId, ...postIds) as Array<{ post_id: string }>;
         reposts.forEach((rp) => repostedIds.add(rp.post_id));
+
+        const saved = conn
+          .prepare(`SELECT post_id FROM saved_posts WHERE user_id = ? AND post_id IN (${placeholders})`)
+          .all(viewerId, ...postIds) as Array<{ post_id: string }>;
+        saved.forEach((sp) => savedIds.add(sp.post_id));
       }
 
       const pollsByPost = hydratePollsForRows(activeRows, viewerId);
@@ -948,7 +1006,7 @@ export const postService = {
           }).areaLabel || undefined,
         isLiked: likedIds.has(post.id),
         isReposted: repostedIds.has(post.id),
-        isSaved: false,
+        isSaved: savedIds.has(post.id),
         isAnonymous: false,
         schoolTag: post.school_tag || undefined,
         hostelTag: post.hostel_tag || undefined,
@@ -959,8 +1017,8 @@ export const postService = {
         isFeatured: Boolean(post.is_featured),
         isAdminPost: Boolean(post.is_admin_post),
         distributionScope: post.distribution_scope || 'standard',
-        location: post.location_json ? JSON.parse(post.location_json) : undefined,
-        images: post.images_json ? JSON.parse(post.images_json) : undefined,
+        location: safeJsonParse(post.location_json, undefined),
+        images: safeJsonParse(post.images_json, undefined),
         poll: pollsByPost.get(post.id),
         comments: (commentsByPost.get(post.id) || []).map((c) => ({
           ...c,
@@ -980,13 +1038,16 @@ export const postService = {
     }
 
     if (input.is_announcement && authorRole !== 'admin' && authorRole !== 'staff') {
-      throw new Error('Only administrators or authorized staff can publish pinned announcements.');
+      throw Object.assign(
+        new Error('Only administrators or authorized staff can publish pinned announcements.'),
+        { status: 403 }
+      );
     }
 
     const sanitizedLocation = input.location ? validateLocationInput(input.location) : null;
     const postId = `post-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const locationJson = sanitizedLocation ? JSON.stringify(sanitizedLocation) : null;
-    const externalImages = fileService.externalizeImages(input.images, authorId);
+    const externalImages = fileService.externalizeImages(input.images, authorId, { contextType: 'post' });
     const imagesJson = externalImages && externalImages.length > 0 ? JSON.stringify(externalImages) : null;
     const pollJson = sanitizedPoll ? JSON.stringify(sanitizedPoll) : null;
     const isAnonymous = input.is_anonymous ? 1 : 0;
@@ -999,6 +1060,35 @@ export const postService = {
       typeof input.hostel_tag === 'string' ? input.hostel_tag.trim().slice(0, 60) || null : null;
     const communityId =
       typeof input.community_id === 'string' ? input.community_id.trim().slice(0, 64) || null : null;
+    if (communityId) {
+      const comm = db
+        .prepare('SELECT id, settings_json FROM communities WHERE id = ?')
+        .get(communityId) as { id: string; settings_json: string | null } | undefined;
+      if (!comm) {
+        throw Object.assign(new Error('Community not found.'), { status: 404 });
+      }
+      const settings = safeJsonParse<{ allowMemberDiscussions?: boolean }>(comm.settings_json, {});
+      const membership = db
+        .prepare('SELECT role FROM community_memberships WHERE community_id = ? AND user_id = ?')
+        .get(communityId, authorId) as { role: string } | undefined;
+      const isLeadOrMod =
+        membership?.role === 'lead' ||
+        membership?.role === 'moderator' ||
+        authorRole === 'admin' ||
+        authorRole === 'staff';
+      if (!membership && authorRole !== 'admin') {
+        throw Object.assign(
+          new Error('You must be a member of this community to post discussions.'),
+          { status: 403 }
+        );
+      }
+      if (settings.allowMemberDiscussions === false && !isLeadOrMod) {
+        throw Object.assign(
+          new Error('Member discussions are currently disabled by community moderators.'),
+          { status: 403 }
+        );
+      }
+    }
     const inferredArea = inferPostLocation({
       areaKey: typeof (input.areaKey || input.area_key) === 'string' ? input.areaKey || input.area_key : null,
       locationObj: sanitizedLocation,
@@ -1057,6 +1147,7 @@ export const postService = {
           SELECT id, author_id, is_anonymous, poll_json, created_at
           FROM posts
           WHERE id = ?
+            AND deleted_at IS NULL
             AND COALESCE(is_hidden, 0) = 0
             AND created_at >= datetime('now', '-72 hours')
         `
@@ -1170,7 +1261,7 @@ export const postService = {
     runInTransaction(() => {
       const post = db
         .prepare(
-          `SELECT id, author_id, is_anonymous, community_id, created_at FROM posts WHERE id = ? AND COALESCE(is_hidden, 0) = 0 AND created_at >= datetime('now', '-72 hours')`
+          `SELECT id, author_id, is_anonymous, community_id, created_at FROM posts WHERE id = ? AND deleted_at IS NULL AND COALESCE(is_hidden, 0) = 0 AND created_at >= datetime('now', '-72 hours')`
         )
         .get(postId) as
         | {
@@ -1243,5 +1334,105 @@ export const postService = {
     );
     this.invalidateFeedCache();
     return { success: true, deletedPostId: postId };
+  },
+
+  toggleSavePost(postId: string, userId: string) {
+    const post = withReadConnection((conn) =>
+      conn
+        .prepare(
+          `SELECT p.id, p.author_id, p.is_anonymous, p.created_at, pr.is_private as author_is_private
+           FROM posts p
+           JOIN users u ON u.id = p.author_id
+           LEFT JOIN user_profiles pr ON pr.user_id = u.id
+           WHERE p.id = ?
+             AND p.deleted_at IS NULL
+             AND u.status = 'active'
+             AND COALESCE(p.is_hidden, 0) = 0
+             AND p.created_at >= datetime('now', '-72 hours')`
+        )
+        .get(postId) as
+        | {
+            id: string;
+            author_id: string;
+            is_anonymous: number;
+            created_at: string;
+            author_is_private: number | null;
+          }
+        | undefined
+    );
+
+    if (!post || computePostExpiresAtMs(post.created_at) <= Date.now()) {
+      throw new Error('Post not found or has expired after 72 hours.');
+    }
+
+    if (post.author_id !== userId) {
+      if (!post.is_anonymous) {
+        const block = db
+          .prepare(
+            `SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)`
+          )
+          .get(userId, post.author_id, post.author_id, userId);
+        if (block) {
+          throw new Error('Interaction unavailable due to privacy or block settings.');
+        }
+      }
+      if (post.author_is_private && !post.is_anonymous) {
+        const connRow = db
+          .prepare('SELECT 1 FROM user_connections WHERE follower_id = ? AND following_id = ?')
+          .get(userId, post.author_id);
+        if (!connRow) {
+          throw new Error('Interaction unavailable due to privacy or block settings.');
+        }
+      }
+    }
+
+    const existing = db
+      .prepare('SELECT id FROM saved_posts WHERE post_id = ? AND user_id = ?')
+      .get(postId, userId) as { id: string } | undefined;
+
+    if (existing) {
+      db.prepare('DELETE FROM saved_posts WHERE id = ?').run(existing.id);
+      this.invalidateFeedCache();
+      return { postId, isSaved: false };
+    }
+
+    const id = `sv-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    db.prepare('INSERT INTO saved_posts (id, post_id, user_id) VALUES (?, ?, ?)').run(id, postId, userId);
+    this.invalidateFeedCache();
+    return { postId, isSaved: true };
+  },
+
+  getSavedPosts(userId: string, viewerRole = 'student', limit = 50) {
+    const safeLimit = Math.min(100, Math.max(1, limit));
+    const rows = withReadConnection((conn) =>
+      conn
+        .prepare(
+          `SELECT p.id, p.author_id, p.is_anonymous, pr.is_private as author_is_private, sp.created_at as saved_at
+           FROM saved_posts sp
+           JOIN posts p ON p.id = sp.post_id
+           JOIN users u ON u.id = p.author_id
+           LEFT JOIN user_profiles pr ON pr.user_id = u.id
+           WHERE sp.user_id = ?
+             AND p.deleted_at IS NULL
+             AND u.status = 'active'
+             AND COALESCE(p.is_hidden, 0) = 0
+             AND p.created_at >= datetime('now', '-72 hours')
+           ORDER BY sp.created_at DESC
+           LIMIT ?`
+        )
+        .all(userId, safeLimit) as Array<{
+        id: string;
+        author_id: string;
+        is_anonymous: number;
+        author_is_private: number | null;
+      }>
+    );
+
+    const hydrated: any[] = [];
+    for (const r of rows) {
+      const post = this.getPostById(r.id, userId, viewerRole);
+      if (post) hydrated.push(post);
+    }
+    return hydrated;
   },
 };

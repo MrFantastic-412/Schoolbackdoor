@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Camera,
@@ -6,6 +6,7 @@ import {
   EyeOff,
   Globe,
   Lock,
+  RefreshCw,
   Shield,
   ShieldAlert,
   Trash2,
@@ -52,9 +53,13 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
   );
 
   const [blockedUsers, setBlockedUsers] = useState<BlockedUser[]>([]);
+  const [blockedLoading, setBlockedLoading] = useState(false);
+  const [blockedError, setBlockedError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isAvatarModalOpen, setIsAvatarModalOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  const closeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -69,16 +74,40 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
       setAllowAnonymousPosts(profile.allowAnonymousPosts !== false);
       setShowOnlineStatus(profile.showOnlineStatus !== false);
       setFeedback(null);
+      setBlockedError(null);
     } else {
+      if (closeTimerRef.current) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
       setIsAvatarModalOpen(false);
     }
+    return () => {
+      if (closeTimerRef.current) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
   }, [isOpen, profile]);
+
+  const loadBlockedUsers = useCallback(async () => {
+    setBlockedLoading(true);
+    setBlockedError(null);
+    try {
+      const users = await api.getBlockedUsers();
+      setBlockedUsers(users);
+    } catch (err: any) {
+      setBlockedError(err?.message || 'Unable to load blocked users.');
+    } finally {
+      setBlockedLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (activeTab === 'blocked' && isOpen) {
-      api.getBlockedUsers().then((users) => setBlockedUsers(users));
+      void loadBlockedUsers();
     }
-  }, [activeTab, isOpen]);
+  }, [activeTab, isOpen, loadBlockedUsers]);
 
   if (!isOpen) return null;
 
@@ -105,9 +134,13 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
         triggerHaptic('success');
         onProfileUpdated(updated);
         setFeedback({ type: 'success', message: 'Dossier preferences saved successfully.' });
-        setTimeout(() => {
+        if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = window.setTimeout(() => {
           onClose();
         }, 1200);
+      } else {
+        triggerHaptic('error');
+        setFeedback({ type: 'error', message: 'Unable to save profile changes. Please retry.' });
       }
     } catch (err: any) {
       triggerHaptic('error');
@@ -134,7 +167,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
     { label: 'Obsidian Ink', class: 'bg-[#171613] text-[#F5EFE3]' },
     { label: 'Charcoal Glass', class: 'bg-[#2B2924] text-[#F5EFE3]' },
     { label: 'Burnt Pink', class: 'bg-[#D98BA5] text-[#171613]' },
-    { label: 'Deep Rose', class: 'bg-[#C4718E] text-[#FFFCF7]' },
+    { label: 'Deep Rose', class: 'bg-[#9E4B68] text-[#FFFCF7]' },
     { label: 'Warm Beige', class: 'bg-[#E8DDCC] text-[#171613]' },
   ];
 
@@ -164,13 +197,13 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
             className={`p-3 rounded-xl text-xs flex items-center gap-2 ${
               feedback.type === 'success'
                 ? 'bg-[#171613] dark:bg-[#23211C] text-[#F5EFE3] border border-transparent dark:border-white/15'
-                : 'bg-[#F6E2E6] dark:bg-[#4A2532]/70 border border-[#C4718E] text-[#171613] dark:text-[#F5EFE3]'
+                : 'bg-[#F6E2E6] dark:bg-[#4A2532]/70 border border-[#9E4B68] text-[#171613] dark:text-[#F5EFE3]'
             }`}
           >
             {feedback.type === 'success' ? (
               <Check className="w-4 h-4 text-[#D98BA5] shrink-0" />
             ) : (
-              <AlertCircle className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA] shrink-0" />
+              <AlertCircle className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0" />
             )}
             <span>{feedback.message}</span>
           </div>
@@ -193,7 +226,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
                   <div className="text-xs font-semibold text-[#171613] dark:text-[#F5EFE3]">
                     Profile Picture
                   </div>
-                  <div className="text-[11px] text-[#82796F] dark:text-[#A89F95] mt-0.5">
+                  <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] mt-0.5">
                     {IMAGE_UPLOAD_GUIDANCE}
                   </div>
                 </div>
@@ -244,24 +277,24 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
 
             <div className="p-3.5 glass-subtle rounded-2xl text-xs flex flex-col gap-1.5">
               <div className="flex items-center gap-1.5 text-[#171613] dark:text-[#F5EFE3] font-semibold text-[11px] uppercase tracking-wider font-mono">
-                <Lock className="w-3.5 h-3.5 text-[#C4718E] dark:text-[#E5A4BA]" />
+                <Lock className="w-3.5 h-3.5 text-[#9E4B68] dark:text-[#E5A4BA]" />
                 <span>Account Credentials</span>
               </div>
-              <div className="grid grid-cols-2 gap-2 text-[#82796F] dark:text-[#A89F95] text-xs pt-1.5 border-t border-[#171613]/10 dark:border-white/10">
+              <div className="grid grid-cols-2 gap-2 text-[#635B52] dark:text-[#A89F95] text-xs pt-1.5 border-t border-[#171613]/10 dark:border-white/10">
                 <div>
-                  <span className="text-[#82796F] dark:text-[#A89F95] block text-[10px]">Username Handle</span>
+                  <span className="text-[#635B52] dark:text-[#A89F95] block text-[10px]">Username Handle</span>
                   <span className="font-mono font-semibold text-[#171613] dark:text-[#F5EFE3]">
                     {profile.handle}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[#82796F] dark:text-[#A89F95] block text-[10px]">Account Security</span>
+                  <span className="text-[#635B52] dark:text-[#A89F95] block text-[10px]">Account Security</span>
                   <span className="font-mono font-semibold text-[#171613] dark:text-[#F5EFE3] truncate block">
                     Argon2id + Recovery Codes
                   </span>
                 </div>
               </div>
-              <p className="text-[10px] text-[#82796F] dark:text-[#A89F95] mt-0.5">
+              <p className="text-[10px] text-[#635B52] dark:text-[#A89F95] mt-0.5">
                 Unique @usernames are locked for identity integrity. Manage passwords and recovery codes in Settings.
               </p>
             </div>
@@ -275,7 +308,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
             />
 
             <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#82796F] dark:text-[#A89F95] mb-1.5">
+              <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#635B52] dark:text-[#A89F95] mb-1.5">
                 Biography & Interests
               </label>
               <textarea
@@ -294,7 +327,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
                 onChange={(e) => setDepartment(e.target.value)}
               />
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#82796F] dark:text-[#A89F95] mb-1.5">
+                <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#635B52] dark:text-[#A89F95] mb-1.5">
                   Level
                 </label>
                 <select
@@ -329,7 +362,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#82796F] dark:text-[#A89F95] mb-1.5">
+              <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#635B52] dark:text-[#A89F95] mb-1.5">
                 Avatar Palette
               </label>
               <div className="flex gap-2">
@@ -366,15 +399,15 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
               <div className="flex-1">
                 <div className="flex items-center gap-2 mb-1">
                   {isPrivate ? (
-                    <EyeOff className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA]" />
+                    <EyeOff className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
                   ) : (
-                    <Globe className="w-4 h-4 text-[#82796F] dark:text-[#A89F95]" />
+                    <Globe className="w-4 h-4 text-[#635B52] dark:text-[#A89F95]" />
                   )}
                   <span className="font-semibold text-xs md:text-sm text-[#171613] dark:text-[#F5EFE3]">
                     Private Student Profile
                   </span>
                 </div>
-                <p className="text-xs text-[#82796F] dark:text-[#A89F95] leading-relaxed">
+                <p className="text-xs text-[#635B52] dark:text-[#A89F95] leading-relaxed">
                   When enabled, student peers who are not your study connections can only see your public username and department. Your matriculation and detailed residence dossier are shielded.
                 </p>
               </div>
@@ -392,12 +425,12 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
             <div className="p-4 rounded-2xl glass-subtle flex items-start justify-between gap-4">
               <div className="flex-1">
                 <div className="flex items-center gap-2 mb-1">
-                  <UserCheck className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA]" />
+                  <UserCheck className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
                   <span className="font-semibold text-xs md:text-sm text-[#171613] dark:text-[#F5EFE3]">
                     Show Online Status in Messenger
                   </span>
                 </div>
-                <p className="text-xs text-[#82796F] dark:text-[#A89F95] leading-relaxed">
+                <p className="text-xs text-[#635B52] dark:text-[#A89F95] leading-relaxed">
                   Display an active indicator dot to your coursemates and roommates when you are connected to the campus network.
                 </p>
               </div>
@@ -418,7 +451,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
                   <span className="font-semibold text-xs md:text-sm text-[#171613] dark:text-[#F5EFE3] block mb-1">
                     Allow Anonymous Dispatch Compose Option
                   </span>
-                  <p className="text-xs text-[#82796F] dark:text-[#A89F95] leading-relaxed">
+                  <p className="text-xs text-[#635B52] dark:text-[#A89F95] leading-relaxed">
                     Enable the option to post anonymous questions and hostel tips to the Campus Commons without displaying your handle.
                   </p>
                 </div>
@@ -434,7 +467,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
               </div>
 
               <div className="p-3 bg-[#F6E2E6]/75 dark:bg-[#4A2532]/50 rounded-xl border border-[#D98BA5]/50 text-[11px] text-[#171613] dark:text-[#F5EFE3] flex items-start gap-2">
-                <ShieldAlert className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA] shrink-0 mt-0.5" />
+                <ShieldAlert className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0 mt-0.5" />
                 <div>
                   <span className="font-semibold block">Independent Platform Moderation Notice:</span>
                   <span>
@@ -454,11 +487,23 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
 
         {activeTab === 'blocked' && (
           <div className="flex flex-col gap-3">
-            <p className="text-xs text-[#82796F] dark:text-[#A89F95] mb-1">
+            <p className="text-xs text-[#635B52] dark:text-[#A89F95] mb-1">
               Blocked students cannot send you direct messages or contact you through restricted messenger threads. Public bulletins and commons dispatches remain subject to institutional guidelines.
             </p>
 
-            {blockedUsers.length > 0 ? (
+            {blockedLoading ? (
+              <div className="p-8 text-center text-xs text-[#635B52] dark:text-[#A89F95] glass-subtle rounded-2xl">
+                Loading blocked students...
+              </div>
+            ) : blockedError ? (
+              <div className="p-4 rounded-2xl bg-[#F6E2E6] dark:bg-[#4A2532]/70 border border-[#D98BA5]/50 flex items-center justify-between gap-3 text-xs">
+                <span className="text-[#171613] dark:text-[#F5EFE3]">{blockedError}</span>
+                <GlassButton variant="black" size="sm" onClick={loadBlockedUsers}>
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Retry</span>
+                </GlassButton>
+              </div>
+            ) : blockedUsers.length > 0 ? (
               <div className="divide-y divide-[#171613]/8 dark:divide-white/8 border border-[#171613]/10 dark:border-white/10 rounded-2xl overflow-hidden glass-subtle">
                 {blockedUsers.map((b) => (
                   <div
@@ -477,7 +522,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
                         <span className="font-semibold text-xs text-[#171613] dark:text-[#F5EFE3] block truncate">
                           {b.name}
                         </span>
-                        <span className="text-[11px] text-[#82796F] dark:text-[#A89F95] font-mono block">
+                        <span className="text-[11px] text-[#635B52] dark:text-[#A89F95] font-mono block">
                           {b.handle} · {b.department}
                         </span>
                       </div>
@@ -494,7 +539,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
                 ))}
               </div>
             ) : (
-              <div className="p-8 text-center text-xs text-[#82796F] dark:text-[#A89F95] glass-subtle rounded-2xl">
+              <div className="p-8 text-center text-xs text-[#635B52] dark:text-[#A89F95] glass-subtle rounded-2xl">
                 You have not blocked any students. Your direct messenger is open to coursemates.
               </div>
             )}

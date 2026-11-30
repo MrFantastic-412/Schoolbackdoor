@@ -222,6 +222,7 @@ export default function App() {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [communities, setCommunities] = useState<Community[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [chatsError, setChatsError] = useState<string | null>(null);
   const [profile, setProfile] = useState<StudentProfile>(INITIAL_STUDENT_PROFILE);
   const [onlinePresence, setOnlinePresence] = useState<PresenceSummary>({
     onlineCount: 0,
@@ -255,6 +256,7 @@ export default function App() {
   const scrollPositionsRef = useRef<Partial<Record<NavigationTab, number>>>({});
   const inFlightLikesRef = useRef<Set<string>>(new Set());
   const inFlightRepostsRef = useRef<Set<string>>(new Set());
+  const inFlightSavesRef = useRef<Set<string>>(new Set());
   const inFlightJoinsRef = useRef<Set<string>>(new Set());
   const inFlightCommentsRef = useRef<Set<string>>(new Set());
   const isPoppingHistoryRef = useRef(false);
@@ -410,6 +412,7 @@ export default function App() {
       activeLocation: LocationFilterKey = 'all'
     ) => {
       setFeedError(null);
+      setChatsError(null);
       try {
         const [
           paginatedPosts,
@@ -434,8 +437,13 @@ export default function App() {
               return null;
             }),
           api.getNotices(),
-          api.getCommunities(),
-          api.getChats(),
+          api.getCommunities().catch(() => null),
+          api.getChats().catch((err) => {
+            if (err?.status !== 401) {
+              setChatsError(err?.message || 'Unable to load conversations.');
+            }
+            return null;
+          }),
           api.getProfile(),
           api.getNotifications(),
           api.getOnlinePresence(),
@@ -450,7 +458,10 @@ export default function App() {
         }
         if (liveNotices && liveNotices.length > 0) setNotices(liveNotices);
         if (liveCommunities && liveCommunities.length > 0) setCommunities(liveCommunities);
-        if (liveChats && liveChats.length > 0) setConversations(liveChats);
+        if (liveChats) {
+          setConversations(liveChats);
+          setChatsError(null);
+        }
         if (liveProfile) {
           setProfile(liveProfile);
         } else {
@@ -724,17 +735,49 @@ export default function App() {
         setLatestAdminReport(report);
         showToast(`New flagged post report: ${report.reason}`);
       },
+      onReconnected: () => {
+        if (!profile.userId) return;
+        api
+          .getChats()
+          .then((liveChats) => {
+            setChatsError(null);
+            setConversations((prev) =>
+              liveChats.map((serverConv) => {
+                const prevConv = prev.find((c) => c.id === serverConv.id);
+                if (!prevConv) return serverConv;
+                const pendingMsgs = prevConv.messages.filter(
+                  (m) =>
+                    (m.status === 'sending' || m.status === 'failed') &&
+                    !serverConv.messages.some(
+                      (sm) => sm.id === m.id || (m.clientId && sm.clientId === m.clientId)
+                    )
+                );
+                if (pendingMsgs.length === 0) return serverConv;
+                return {
+                  ...serverConv,
+                  messages: [...serverConv.messages, ...pendingMsgs],
+                };
+              })
+            );
+          })
+          .catch(() => {});
+        api
+          .getNotifications()
+          .then((liveNotifs) => {
+            if (Array.isArray(liveNotifs)) setNotifications(liveNotifs);
+          })
+          .catch(() => {});
+      },
     });
 
     return () => disconnect();
   }, [profile.userId, showToast]);
 
-  // Silently sync conversations when switching to Chats tab so read receipts & incoming messages are fresh
-  useEffect(() => {
-    if (currentTab !== 'chats' || !profile.userId) return;
-    let active = true;
-    api.getChats().then((liveChats) => {
-      if (!active || !Array.isArray(liveChats) || liveChats.length === 0) return;
+  const syncConversations = useCallback(async () => {
+    if (!profile.userId) return;
+    setChatsError(null);
+    try {
+      const liveChats = await api.getChats();
       setConversations((prev) =>
         liveChats.map((serverConv) => {
           const prevConv = prev.find((c) => c.id === serverConv.id);
@@ -753,11 +796,16 @@ export default function App() {
           };
         })
       );
-    });
-    return () => {
-      active = false;
-    };
-  }, [currentTab, profile.userId]);
+    } catch (err: any) {
+      setChatsError(err?.message || 'Unable to sync conversations.');
+    }
+  }, [profile.userId]);
+
+  // Silently sync conversations when switching to Chats tab so read receipts & incoming messages are fresh
+  useEffect(() => {
+    if (currentTab !== 'chats' || !profile.userId) return;
+    void syncConversations();
+  }, [currentTab, profile.userId, syncConversations]);
 
   useEffect(() => {
     const pulseHeartbeat = async () => {
@@ -1092,20 +1140,45 @@ export default function App() {
   );
 
   const handleToggleSave = useCallback(
-    (postId: string) => {
+    async (postId: string) => {
+      if (!profile.userId) {
+        handleOpenAuth('login');
+        return;
+      }
+      if (inFlightSavesRef.current.has(postId)) return;
+      inFlightSavesRef.current.add(postId);
       triggerHaptic('tap');
+
+      let prevSaved: boolean | null = null;
       setPosts((prev) =>
         prev.map((post) => {
           if (post.id === postId) {
-            const isSaved = !post.isSaved;
-            showToast(isSaved ? 'Saved post to bookmarks' : 'Removed from bookmarks', 'success');
-            return { ...post, isSaved };
+            prevSaved = Boolean(post.isSaved);
+            return { ...post, isSaved: !prevSaved };
           }
           return post;
         })
       );
+
+      try {
+        const res = await api.toggleSavePost(postId);
+        setPosts((prev) =>
+          prev.map((post) => (post.id === postId ? { ...post, isSaved: res.isSaved } : post))
+        );
+        showToast(res.isSaved ? 'Saved post to bookmarks' : 'Removed from bookmarks', 'success');
+      } catch (e: any) {
+        triggerHaptic('error');
+        if (prevSaved !== null) {
+          setPosts((prev) =>
+            prev.map((post) => (post.id === postId ? { ...post, isSaved: prevSaved! } : post))
+          );
+        }
+        showToast(e?.message || 'Unable to update bookmark right now.', 'error');
+      } finally {
+        inFlightSavesRef.current.delete(postId);
+      }
     },
-    [showToast]
+    [handleOpenAuth, profile.userId, showToast]
   );
 
   const handleVotePoll = useCallback(
@@ -1392,6 +1465,9 @@ export default function App() {
       location: newPostData.location,
       images: newPostData.images,
       is_anonymous: newPostData.isAnonymous,
+      community_id: newPostData.communityId,
+      is_announcement: newPostData.isAnnouncement,
+      announcement_urgency: newPostData.announcementUrgency,
       poll: newPostData.poll
         ? {
             question: newPostData.poll.question,
@@ -1658,23 +1734,106 @@ export default function App() {
     await api.markChatAsRead(chatId);
   }, []);
 
-  const handleMarkNotificationRead = async (id: string) => {
+  const handleMarkNotificationRead = useCallback(async (id: string) => {
     setNotifications((prev) =>
       prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
     );
     await api.markNotificationAsRead(id);
-  };
+  }, []);
 
-  const handleMarkAllNotificationsRead = async () => {
+  const handleMarkAllNotificationsRead = useCallback(async () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
     await api.markAllNotificationsAsRead();
-  };
+  }, []);
 
   const handleProfileUpdated = useCallback(async (updated: StudentProfile) => {
     setProfile(updated);
     const presence = await api.getOnlinePresence();
     if (presence) setOnlinePresence(presence);
   }, []);
+
+  const handleViewUserProfile = useCallback(
+    (uid: string) => navigate({ viewingUserId: uid }),
+    [navigate]
+  );
+  const handleNotifyDefault = useCallback((msg: string) => showToast(msg), [showToast]);
+  const handleRequireAuthLogin = useCallback(() => handleOpenAuth('login'), [handleOpenAuth]);
+  const handleOpenAuthRegister = useCallback(() => handleOpenAuth('register'), [handleOpenAuth]);
+  const handleBrowsePublicFeed = useCallback(() => setDismissedWelcome(true), []);
+  const handlePinLandmarkToDispatch = useCallback(
+    (landmark: CampusLocation) => {
+      handleOpenCompose(landmark);
+      showToast(`Pinned ${landmark.name} to draft`);
+    },
+    [handleOpenCompose, showToast]
+  );
+  const handleFilterFeedByArea = useCallback(
+    (area: LocationFilterKey) => {
+      setFeedLocation(area);
+      navigate({ tab: 'home', clearPost: true });
+      loadData(feedFilter, feedCategory, area);
+    },
+    [feedCategory, feedFilter, loadData, navigate]
+  );
+  const handleSelectUpdatesView = useCallback(
+    (view: UpdatesView) => navigate({ tab: 'updates', updatesView: view }),
+    [navigate]
+  );
+  const handleSelectConv = useCallback(
+    (id: string | null) => navigate({ tab: 'chats', chatId: id }),
+    [navigate]
+  );
+  const handleMobileShowThreadChange = useCallback(
+    (show: boolean) => {
+      setMobileShowChatThread(show);
+      if (!show) {
+        navigate({ tab: 'chats', chatId: null });
+      }
+    },
+    [navigate]
+  );
+  const handleSelectCommunity = useCallback(
+    (id: string | null) => navigate({ tab: 'communities', communityId: id }),
+    [navigate]
+  );
+  const handleClearRequestedTab = useCallback(() => setRequestedCommunityTab(null), []);
+  const handleCommunityPostUpdated = useCallback((updatedPost: Post) => {
+    setPosts((prev) =>
+      prev.map((p) =>
+        p.id === updatedPost.id
+          ? { ...p, ...updatedPost, comments: updatedPost.comments || p.comments }
+          : p
+      )
+    );
+  }, []);
+  const handleCommunityPostDeleted = useCallback((deletedPostId: string) => {
+    setPosts((prev) => prev.filter((p) => p.id !== deletedPostId));
+  }, []);
+  const handleNavigateToPost = useCallback(
+    (postId: string) => navigate({ tab: 'home', postId }),
+    [navigate]
+  );
+  const handleClearSettingsSection = useCallback(() => setSettingsRequestedSection(null), []);
+  const handleClearAdminSection = useCallback(() => setAdminRequestedSection(null), []);
+  const handleRecoveryStatusChanged = useCallback(
+    (status: { needsInitialSetup?: boolean; generatedAt?: string | null; remainingCount: number }) => {
+      const missing = Boolean(
+        status.needsInitialSetup || (!status.generatedAt && status.remainingCount === 0)
+      );
+      setNeedsRecoveryCodeSetup(missing);
+    },
+    []
+  );
+  const handleCloseViewingUser = useCallback(() => navigate({ viewingUserId: null }), [navigate]);
+  const handleOpenPostFromProfile = useCallback(
+    (postId: string) => navigate({ tab: 'home', viewingUserId: null, postId }),
+    [navigate]
+  );
+  const handleRequireAuthFromProfile = useCallback(() => {
+    navigate({ viewingUserId: null });
+    handleOpenAuth('login');
+  }, [handleOpenAuth, navigate]);
+  const handleDismissToast = useCallback(() => setToastState(null), []);
 
   const handleNotificationDeepLink = useCallback(
     (tab: NavigationTab, rawLink?: string) => {
@@ -1738,19 +1897,25 @@ export default function App() {
   const showWelcomeGate = hasLoadedSession && !profile.userId && !dismissedWelcome;
 
   return (
-    <SavedLocationsProvider userId={profile.userId} onNotify={(msg) => showToast(msg)}>
+    <SavedLocationsProvider userId={profile.userId} onNotify={handleNotifyDefault}>
     <div className="min-h-dvh overflow-x-clip sb-liquid-canvas text-[#171613] dark:text-[#F5EFE3] flex flex-col md:flex-row antialiased">
       {showWelcomeGate ? (
         <div className="w-full">
           <WelcomeScreen
-            onGetStarted={() => handleOpenAuth('register')}
-            onSignIn={() => handleOpenAuth('login')}
-            onBrowsePublicFeed={() => setDismissedWelcome(true)}
+            onGetStarted={handleOpenAuthRegister}
+            onSignIn={handleRequireAuthLogin}
+            onBrowsePublicFeed={handleBrowsePublicFeed}
             onlineMessage={onlinePresence.message}
           />
         </div>
       ) : (
         <>
+          <a
+            href="#main-content"
+            className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2 focus:rounded-xl focus:bg-[#171613] focus:text-[#F5EFE3] focus:text-xs focus:font-semibold focus:shadow-lg"
+          >
+            Skip to main content
+          </a>
           <MobileTopBar
             currentTab={currentTab}
             onSelectTab={handleSelectTab}
@@ -1772,7 +1937,7 @@ export default function App() {
             onLogout={handleLogout}
           />
 
-          <main className="flex-1 min-w-0 pb-24 md:pb-8">
+          <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 pb-24 md:pb-8 focus:outline-none">
             {isGlobalMaintenance && (
               <div className="bg-[#171613] dark:bg-[#1C1A16] text-[#F5EFE3] px-4 py-2.5 text-xs flex items-center justify-between gap-3 border-b border-[#D98BA5]/30">
                 <div className="flex items-center gap-2">
@@ -1794,7 +1959,7 @@ export default function App() {
             )}
 
             {profile.restrictedUntil && new Date(profile.restrictedUntil).getTime() > Date.now() && (
-              <div className="bg-[#F6E2E6] dark:bg-[#4A2532]/75 text-[#171613] dark:text-[#F5EFE3] px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 border-b border-[#C4718E]/40">
+              <div className="bg-[#F6E2E6] dark:bg-[#4A2532]/75 text-[#171613] dark:text-[#F5EFE3] px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 border-b border-[#9E4B68]/40">
                 <div>
                   <span className="font-semibold">Temporary Account Restriction Active:</span>{' '}
                   Posting and messaging are paused until{' '}
@@ -1808,7 +1973,7 @@ export default function App() {
               <div className="bg-[#FFFCF7]/90 dark:bg-[#23211C]/95 text-[#171613] dark:text-[#F5EFE3] px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2.5 border-b border-[#D98BA5]/55">
                 <div className="min-w-0 flex-1">
                   <span className="font-semibold">Set up your single-use recovery codes:</span>{' '}
-                  <span className="text-[#82796F] dark:text-[#A89F95]">
+                  <span className="text-[#635B52] dark:text-[#A89F95]">
                     This account doesn&apos;t have recovery codes yet. Generate 10 one-time codes (or add a passkey) so you can reset a forgotten password without email or SMS.
                   </span>
                 </div>
@@ -1836,7 +2001,7 @@ export default function App() {
                         }
                       }
                     }}
-                    className="px-2 py-1 text-[11px] font-semibold text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
+                    className="px-2 py-1 text-[11px] font-semibold text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
                   >
                     Later
                   </button>
@@ -1857,7 +2022,7 @@ export default function App() {
                       ? `${activeFeatureConfig.name} — Maintenance`
                       : `${activeFeatureConfig?.name || 'Feature'} Temporarily Paused`}
                   </h2>
-                  <p className="text-xs text-[#82796F] dark:text-[#A89F95] mt-2 leading-relaxed">
+                  <p className="text-xs text-[#635B52] dark:text-[#A89F95] mt-2 leading-relaxed">
                     {isGlobalMaintenance
                       ? maintenanceBanner
                       : activeFeatureConfig?.maintenanceMessage ||
@@ -1891,9 +2056,9 @@ export default function App() {
                     onOpenCompose={handleOpenComposeSimple}
                     onNavigateToUpdates={handleSelectUpdates}
                     onReportPost={handleReportPost}
-                    onViewUserProfile={(uid) => navigate({ viewingUserId: uid })}
-                    onNotify={(msg) => showToast(msg)}
-                    onRequireAuth={() => handleOpenAuth('login')}
+                    onViewUserProfile={handleViewUserProfile}
+                    onNotify={handleNotifyDefault}
+                    onRequireAuth={handleRequireAuthLogin}
                     isAuthenticated={Boolean(profile.userId)}
                     profile={profile}
                     onlinePresence={onlinePresence}
@@ -1922,19 +2087,12 @@ export default function App() {
                       notices={notices}
                       notifications={notifications}
                       activeView={updatesView}
-                      onViewChange={(view) => navigate({ tab: 'updates', updatesView: view })}
+                      onViewChange={handleSelectUpdatesView}
                       onMarkNotificationRead={handleMarkNotificationRead}
                       onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
                       onNavigateToTab={handleNotificationDeepLink}
-                      onPinLandmarkToDispatch={(landmark) => {
-                        handleOpenCompose(landmark);
-                        showToast(`Pinned ${landmark.name} to draft`);
-                      }}
-                      onFilterFeedByArea={(area) => {
-                        setFeedLocation(area);
-                        navigate({ tab: 'home', clearPost: true });
-                        loadData(feedFilter, feedCategory, area);
-                      }}
+                      onPinLandmarkToDispatch={handlePinLandmarkToDispatch}
+                      onFilterFeedByArea={handleFilterFeedByArea}
                     />
                   )}
 
@@ -1945,19 +2103,14 @@ export default function App() {
                       onEditMessage={handleEditMessage}
                       onDeleteMessage={handleDeleteMessage}
                       onMarkChatRead={handleMarkChatRead}
-                      onViewUserProfile={(uid) => navigate({ viewingUserId: uid })}
-                      onRefreshChats={handleRefreshFeed}
+                      onViewUserProfile={handleViewUserProfile}
+                      onRefreshChats={syncConversations}
+                      chatsError={chatsError}
+                      onRetryChats={syncConversations}
                       selectedConvId={selectedChatId}
-                      onSelectConv={(id) => {
-                        navigate({ tab: 'chats', chatId: id });
-                      }}
+                      onSelectConv={handleSelectConv}
                       mobileShowThread={mobileShowChatThread}
-                      onMobileShowThreadChange={(show) => {
-                        setMobileShowChatThread(show);
-                        if (!show) {
-                          navigate({ tab: 'chats', chatId: null });
-                        }
-                      }}
+                      onMobileShowThreadChange={handleMobileShowThreadChange}
                       isLoading={!hasLoadedSession}
                     />
                   )}
@@ -1966,28 +2119,16 @@ export default function App() {
                     <CommunitiesPage
                       communities={communities}
                       onToggleJoin={handleToggleJoin}
-                      onNavigateToChat={(chatId) => handleSelectChats(chatId)}
-                      onViewUserProfile={(uid) => navigate({ viewingUserId: uid })}
+                      onNavigateToChat={handleSelectChats}
+                      onViewUserProfile={handleViewUserProfile}
                       profile={profile}
                       onRefreshCommunities={handleRefreshFeed}
                       selectedCommunityId={selectedCommunityId}
-                      onSelectCommunity={(id) =>
-                        navigate({ tab: 'communities', communityId: id })
-                      }
+                      onSelectCommunity={handleSelectCommunity}
                       requestedTab={requestedCommunityTab}
-                      onClearRequestedTab={() => setRequestedCommunityTab(null)}
-                      onPostUpdated={(updatedPost) => {
-                        setPosts((prev) =>
-                          prev.map((p) =>
-                            p.id === updatedPost.id
-                              ? { ...p, ...updatedPost, comments: updatedPost.comments || p.comments }
-                              : p
-                          )
-                        );
-                      }}
-                      onPostDeleted={(deletedPostId) => {
-                        setPosts((prev) => prev.filter((p) => p.id !== deletedPostId));
-                      }}
+                      onClearRequestedTab={handleClearRequestedTab}
+                      onPostUpdated={handleCommunityPostUpdated}
+                      onPostDeleted={handleCommunityPostDeleted}
                       isLoading={!hasLoadedSession}
                     />
                   )}
@@ -2002,8 +2143,12 @@ export default function App() {
                       onToggleRepost={handleToggleRepost}
                       onToggleSave={handleToggleSave}
                       onVotePoll={handleVotePoll}
-                      onViewUserProfile={(uid) => navigate({ viewingUserId: uid })}
-                      onNotify={(msg) => showToast(msg)}
+                      onSharePostTracked={handleSharePostTracked}
+                      onViewUserProfile={handleViewUserProfile}
+                      onOpenAuth={handleOpenAuth}
+                      onNavigateToCommunity={handleSelectCommunity}
+                      onNavigateToPost={handleNavigateToPost}
+                      onNotify={handleNotifyDefault}
                       onNavigateToSettings={handleSelectSettings}
                       onProfileUpdated={handleProfileUpdated}
                     />
@@ -2017,13 +2162,8 @@ export default function App() {
                       onLogout={handleLogout}
                       onNavigateToTab={handleSelectTab}
                       requestedSection={settingsRequestedSection}
-                      onClearRequestedSection={() => setSettingsRequestedSection(null)}
-                      onRecoveryStatusChanged={(status) => {
-                        const missing = Boolean(
-                          status.needsInitialSetup || (!status.generatedAt && status.remainingCount === 0)
-                        );
-                        setNeedsRecoveryCodeSetup(missing);
-                      }}
+                      onClearRequestedSection={handleClearSettingsSection}
+                      onRecoveryStatusChanged={handleRecoveryStatusChanged}
                     />
                   )}
 
@@ -2034,7 +2174,7 @@ export default function App() {
                       onConfigChanged={setPlatformConfig}
                       latestReport={latestAdminReport}
                       requestedSection={adminRequestedSection}
-                      onClearRequestedSection={() => setAdminRequestedSection(null)}
+                      onClearRequestedSection={handleClearAdminSection}
                     />
                   )}
 
@@ -2094,14 +2234,12 @@ export default function App() {
             userId={viewingUserId}
             currentUserId={profile.userId}
             currentUserRole={profile.role}
-            onClose={() => navigate({ viewingUserId: null })}
+            onClose={handleCloseViewingUser}
             onMessageUser={handleMessageUser}
-            onViewUserProfile={(uid) => navigate({ viewingUserId: uid })}
-            onRequireAuth={() => {
-              navigate({ viewingUserId: null });
-              handleOpenAuth('login');
-            }}
-            onNotify={(msg) => showToast(msg)}
+            onViewUserProfile={handleViewUserProfile}
+            onOpenPost={handleOpenPostFromProfile}
+            onRequireAuth={handleRequireAuthFromProfile}
+            onNotify={handleNotifyDefault}
           />
         )}
       </Suspense>
@@ -2109,7 +2247,7 @@ export default function App() {
       <GlassNotification
         message={toastState?.message || null}
         tone={toastState?.tone || 'default'}
-        onDismiss={() => setToastState(null)}
+        onDismiss={handleDismissToast}
       />
     </div>
     </SavedLocationsProvider>

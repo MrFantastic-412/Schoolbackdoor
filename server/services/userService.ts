@@ -116,8 +116,18 @@ export const userService = {
         ) THEN 1 ELSE 0 END as is_blocked_by_target
       FROM user_profiles p
       JOIN users u ON u.id = p.user_id
-      LEFT JOIN (SELECT author_id, COUNT(*) as c FROM posts WHERE author_id = ? GROUP BY author_id) pc ON pc.author_id = u.id
-      LEFT JOIN (SELECT author_id, COUNT(*) as c FROM comments WHERE author_id = ? GROUP BY author_id) cc ON cc.author_id = u.id
+      LEFT JOIN (
+        SELECT author_id, COUNT(*) as c
+        FROM posts
+        WHERE author_id = ? AND deleted_at IS NULL AND COALESCE(is_hidden, 0) = 0
+        GROUP BY author_id
+      ) pc ON pc.author_id = u.id
+      LEFT JOIN (
+        SELECT author_id, COUNT(*) as c
+        FROM comments
+        WHERE author_id = ? AND deleted_at IS NULL
+        GROUP BY author_id
+      ) cc ON cc.author_id = u.id
       LEFT JOIN (SELECT user_id, COUNT(*) as c FROM community_memberships WHERE user_id = ? GROUP BY user_id) mc ON mc.user_id = u.id
       LEFT JOIN (SELECT following_id, COUNT(*) as c FROM user_connections WHERE following_id = ? GROUP BY following_id) fc ON fc.following_id = u.id
       LEFT JOIN (SELECT follower_id, COUNT(*) as c FROM user_connections WHERE follower_id = ? GROUP BY follower_id) fgc ON fgc.follower_id = u.id
@@ -236,7 +246,14 @@ export const userService = {
       isConnected,
       isBlocked: isBlockedByViewer,
       isBlockedEitherWay: isBlockedEither,
-      badges: JSON.parse(profile.badges_json || '[]') as string[],
+      badges: (() => {
+        try {
+          const parsed = JSON.parse(profile.badges_json || '[]');
+          return Array.isArray(parsed) ? parsed : [];
+        } catch {
+          return [];
+        }
+      })(),
     };
   },
 

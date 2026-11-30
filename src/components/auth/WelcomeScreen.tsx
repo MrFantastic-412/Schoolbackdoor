@@ -96,7 +96,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
                     active
                       ? 'bg-[#171613] text-[#F5EFE3] dark:bg-[#F5EFE3] dark:text-[#171613] shadow-sm'
-                      : 'text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3]'
+                      : 'text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3]'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
@@ -238,33 +238,33 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             <div className="hidden lg:block lg:col-span-6">
               <GlassCard tone="strong" padding="lg" className="space-y-6 animate-sb-in">
                 <div>
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#C4718E] dark:text-[#E5A4BA]">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#9E4B68] dark:text-[#E5A4BA]">
                     Independent Student Social Network
                   </span>
                   <h2 className="font-serif text-3xl font-bold text-[#171613] dark:text-[#F5EFE3] mt-1.5 leading-tight">
                     Social life, banter, and community built around students.
                   </h2>
-                  <p className="text-sm text-[#82796F] dark:text-[#A89F95] mt-2.5 leading-relaxed">
+                  <p className="text-sm text-[#635B52] dark:text-[#A89F95] mt-2.5 leading-relaxed">
                     Post everyday stories, memes, photos, discussions, or school tips — 100% free with zero ads. Schoolbackdoor is independently operated.
                   </p>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div className="p-4 rounded-2xl glass-subtle space-y-1.5">
-                    <ShieldCheck className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA]" />
+                    <ShieldCheck className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
                     <div className="font-serif font-bold text-sm text-[#171613] dark:text-[#F5EFE3]">
                       Private @Handle Auth
                     </div>
-                    <p className="text-[#82796F] dark:text-[#A89F95] leading-relaxed">
+                    <p className="text-[#635B52] dark:text-[#A89F95] leading-relaxed">
                       Sign up in seconds with just your @username, Argon2id password protection, and single-use recovery codes.
                     </p>
                   </div>
                   <div className="p-4 rounded-2xl glass-subtle space-y-1.5">
-                    <Compass className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA]" />
+                    <Compass className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
                     <div className="font-serif font-bold text-sm text-[#171613] dark:text-[#F5EFE3]">
                       72-Hour Ephemeral Feed
                     </div>
-                    <p className="text-[#82796F] dark:text-[#A89F95] leading-relaxed">
+                    <p className="text-[#635B52] dark:text-[#A89F95] leading-relaxed">
                       Posts, replies, reposts, and chats stay fresh, lightweight, and free from long-term clutter.
                     </p>
                   </div>
@@ -278,7 +278,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                   <button
                     type="button"
                     onClick={onBrowsePublicFeed}
-                    className="text-xs font-semibold text-[#171613] dark:text-[#F5EFE3] hover:text-[#C4718E] dark:hover:text-[#E5A4BA] transition-colors cursor-pointer min-h-[44px] px-2"
+                    className="text-xs font-semibold text-[#171613] dark:text-[#F5EFE3] hover:text-[#9E4B68] dark:hover:text-[#E5A4BA] transition-colors cursor-pointer min-h-[44px] px-2"
                   >
                     Preview Public Feed →
                   </button>
@@ -325,9 +325,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 
                 <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-6 pb-8 pt-2 text-center">
                   <div className="w-16 h-16 rounded-2xl glass-strong flex items-center justify-center shadow-lg border border-[#D98BA5]/30">
-                    <SlideIcon className="w-7 h-7 text-[#C4718E] dark:text-[#E5A4BA]" />
+                    <SlideIcon className="w-7 h-7 text-[#9E4B68] dark:text-[#E5A4BA]" />
                   </div>
-                  <div className="mt-4 font-mono text-[11px] uppercase tracking-[0.2em] text-[#82796F] dark:text-[#A89F95] tabular-nums">
+                  <div className="mt-4 font-mono text-[11px] uppercase tracking-[0.2em] text-[#635B52] dark:text-[#A89F95] tabular-nums">
                     Step 0{slideIndex + 1} / 0{ONBOARDING_SLIDES.length}
                   </div>
                   <div className="mt-1.5 text-xs font-medium text-[#171613]/85 dark:text-[#F5EFE3]/85">
@@ -338,14 +338,14 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 
               <div className="md:col-span-6 p-6 md:p-8 flex flex-col justify-between gap-6">
                 <div>
-                  <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#C4718E] dark:text-[#E5A4BA]">
+                  <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#9E4B68] dark:text-[#E5A4BA]">
                     <SlideIcon className="w-3.5 h-3.5 text-[#D98BA5]" />
                     <span>{activeSlide.eyebrow}</span>
                   </div>
                   <h2 className="font-serif text-2xl md:text-3xl font-bold text-[#171613] dark:text-[#F5EFE3] mt-2 leading-tight">
                     {activeSlide.title}
                   </h2>
-                  <p className="text-xs md:text-sm text-[#82796F] dark:text-[#A89F95] mt-3 leading-relaxed">
+                  <p className="text-xs md:text-sm text-[#635B52] dark:text-[#A89F95] mt-3 leading-relaxed">
                     {activeSlide.description}
                   </p>
                 </div>

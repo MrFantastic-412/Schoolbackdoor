@@ -49,9 +49,9 @@ export const PostPollCard: React.FC<PostPollCardProps> = ({
                 onVote?.(postId, opt.id);
               }}
               aria-pressed={isSelected}
-              className={`relative w-full min-h-[44px] px-3.5 py-2 rounded-xl border text-left overflow-hidden transition-colors cursor-pointer disabled:cursor-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C4718E] ${
+              className={`relative w-full min-h-[44px] px-3.5 py-2 rounded-xl border text-left overflow-hidden transition-colors cursor-pointer disabled:cursor-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9E4B68] ${
                 isSelected
-                  ? 'border-[#C4718E] bg-[#FFFCF7] dark:bg-[#181714]'
+                  ? 'border-[#9E4B68] bg-[#FFFCF7] dark:bg-[#181714]'
                   : 'border-[#171613]/12 dark:border-[#F5EFE3]/12 bg-[#FFFCF7]/90 dark:bg-[#181714]/80 hover:border-[#D98BA5] hover:bg-[#F6E2E6]/35 dark:hover:bg-[#D98BA5]/12'
               }`}
             >
@@ -75,7 +75,7 @@ export const PostPollCard: React.FC<PostPollCardProps> = ({
                     className={`w-4 h-4 ${poll.allowMultiple ? 'rounded-[5px]' : 'rounded-full'} border flex items-center justify-center shrink-0 transition-colors ${
                       isSelected
                         ? 'bg-[#171613] border-[#171613] text-[#F5EFE3] dark:bg-[#D98BA5] dark:border-[#D98BA5] dark:text-[#171613]'
-                        : 'border-[#82796F]/55 dark:border-[#A89F95]/55 bg-[#FFFCF7] dark:bg-[#23211C]'
+                        : 'border-[#635B52]/55 dark:border-[#A89F95]/55 bg-[#FFFCF7] dark:bg-[#23211C]'
                     }`}
                   >
                     {isSelected && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
@@ -102,9 +102,9 @@ export const PostPollCard: React.FC<PostPollCardProps> = ({
         })}
       </div>
 
-      <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px] text-[#82796F] dark:text-[#A89F95]">
+      <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px] text-[#635B52] dark:text-[#A89F95]">
         <div className="flex items-center gap-1.5 tabular-nums">
-          <BarChart3 className="w-3.5 h-3.5 text-[#C4718E] shrink-0" />
+          <BarChart3 className="w-3.5 h-3.5 text-[#9E4B68] shrink-0" />
           <span className="font-mono font-medium text-[#171613]/85 dark:text-[#F5EFE3]/85">
             {totalVotes} {totalVotes === 1 ? 'vote' : 'votes'}
           </span>
@@ -112,7 +112,7 @@ export const PostPollCard: React.FC<PostPollCardProps> = ({
           <span>{poll.allowMultiple ? 'Multiple choices allowed' : 'Single choice'}</span>
         </div>
 
-        <span className="text-[11px] text-[#82796F] dark:text-[#A89F95]">
+        <span className="text-[11px] text-[#635B52] dark:text-[#A89F95]">
           {hasVoted
             ? poll.allowMultiple
               ? 'Tap to toggle'

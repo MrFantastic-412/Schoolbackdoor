@@ -22,7 +22,14 @@ export const commentReactionService = {
     const result = runInTransaction(() => {
       const post = db
         .prepare(
-          `SELECT id, author_id, is_anonymous FROM posts WHERE id = ? AND COALESCE(is_hidden, 0) = 0 AND created_at >= datetime('now', '-72 hours')`
+          `SELECT p.id, p.author_id, p.is_anonymous
+           FROM posts p
+           JOIN users u ON u.id = p.author_id
+           WHERE p.id = ?
+             AND p.deleted_at IS NULL
+             AND u.status = 'active'
+             AND COALESCE(p.is_hidden, 0) = 0
+             AND p.created_at >= datetime('now', '-72 hours')`
         )
         .get(postId) as { id: string; author_id: string; is_anonymous: number } | undefined;
       if (!post) {
@@ -82,7 +89,14 @@ export const commentReactionService = {
     const result = runInTransaction(() => {
       const post = db
         .prepare(
-          `SELECT id, author_id, is_anonymous FROM posts WHERE id = ? AND COALESCE(is_hidden, 0) = 0 AND created_at >= datetime('now', '-72 hours')`
+          `SELECT p.id, p.author_id, p.is_anonymous
+           FROM posts p
+           JOIN users u ON u.id = p.author_id
+           WHERE p.id = ?
+             AND p.deleted_at IS NULL
+             AND u.status = 'active'
+             AND COALESCE(p.is_hidden, 0) = 0
+             AND p.created_at >= datetime('now', '-72 hours')`
         )
         .get(postId) as { id: string; author_id: string; is_anonymous: number } | undefined;
       if (!post) {
@@ -160,6 +174,7 @@ export const commentReactionService = {
     const externalImages =
       imageList.length > 0
         ? fileService.externalizeImages(imageList, authorId, {
+            contextType: 'comment',
             maxBytesOverride: protectionActive ? PROTECTION_MODE_MAX_UPLOAD_BYTES : undefined,
           })
         : undefined;
@@ -168,7 +183,14 @@ export const commentReactionService = {
       const result = runInTransaction(() => {
         const post = db
           .prepare(
-            `SELECT id, author_id, community_id, is_anonymous FROM posts WHERE id = ? AND COALESCE(is_hidden, 0) = 0 AND created_at >= datetime('now', '-72 hours')`
+            `SELECT p.id, p.author_id, p.community_id, p.is_anonymous
+             FROM posts p
+             JOIN users u ON u.id = p.author_id
+             WHERE p.id = ?
+               AND p.deleted_at IS NULL
+               AND u.status = 'active'
+               AND COALESCE(p.is_hidden, 0) = 0
+               AND p.created_at >= datetime('now', '-72 hours')`
           )
           .get(postId) as
           | { id: string; author_id: string; community_id: string | null; is_anonymous: number }
@@ -181,11 +203,12 @@ export const commentReactionService = {
         let parentAuthorId: string | undefined;
         if (parentCommentId) {
           const parent = db
-            .prepare('SELECT id, author_id FROM comments WHERE id = ? AND post_id = ?')
+            .prepare('SELECT id, author_id FROM comments WHERE id = ? AND post_id = ? AND deleted_at IS NULL')
             .get(parentCommentId, postId) as { id: string; author_id: string } | undefined;
           if (!parent) {
             throw new Error('Parent comment not found.');
           }
+          assertNotBlockedOnPost(authorId, parent.author_id, false);
           parentAuthorId = parent.author_id;
         }
 
@@ -320,7 +343,11 @@ export const commentReactionService = {
           SELECT c.id, c.post_id, c.author_id, c.parent_comment_id, p.community_id, p.created_at as post_created_at
           FROM comments c
           JOIN posts p ON p.id = c.post_id
-          WHERE c.id = ? AND COALESCE(p.is_hidden, 0) = 0 AND p.created_at >= datetime('now', '-72 hours')
+          WHERE c.id = ?
+            AND c.deleted_at IS NULL
+            AND p.deleted_at IS NULL
+            AND COALESCE(p.is_hidden, 0) = 0
+            AND p.created_at >= datetime('now', '-72 hours')
         `
         )
         .get(commentId) as
@@ -382,7 +409,7 @@ export const commentReactionService = {
     const candidateFiles: string[] = [];
     const result = runInTransaction(() => {
       const comment = db.prepare(`
-        SELECT post_id, author_id, images_json FROM comments WHERE id = ?
+        SELECT post_id, author_id, images_json FROM comments WHERE id = ? AND deleted_at IS NULL
       `).get(commentId) as { post_id: string; author_id: string; images_json: string | null } | undefined;
 
       if (!comment) {
@@ -396,7 +423,7 @@ export const commentReactionService = {
       candidateFiles.push(...fileService.extractUploadFilenames(comment.images_json));
 
       const childRows = db
-        .prepare('SELECT id, images_json FROM comments WHERE parent_comment_id = ?')
+        .prepare('SELECT id, images_json FROM comments WHERE parent_comment_id = ? AND deleted_at IS NULL')
         .all(commentId) as Array<{ id: string; images_json: string | null }>;
 
       // Clean notifications for child replies + this comment

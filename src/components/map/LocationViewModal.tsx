@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bookmark,
   Car,
@@ -55,6 +55,14 @@ export const LocationViewModal: React.FC<LocationViewModalProps> = ({
     removeSavedLocation,
   } = useSavedLocations();
 
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) window.clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
+
   useEffect(() => {
     if (initialShowDirections) {
       setShowDirections(true);
@@ -86,7 +94,8 @@ export const LocationViewModal: React.FC<LocationViewModalProps> = ({
     const text = `${location.name}: ${location.coordinates[0].toFixed(5)}, ${location.coordinates[1].toFixed(5)}`;
     navigator.clipboard.writeText(text);
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    if (copiedTimerRef.current) window.clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = window.setTimeout(() => setCopied(false), 2000);
   };
 
   const handleUseGPS = () => {
@@ -213,12 +222,12 @@ export const LocationViewModal: React.FC<LocationViewModalProps> = ({
             <GlassButton variant="glass" size="md" onClick={handleCopy} title="Copy coordinates">
               {copied ? (
                 <>
-                  <Check className="w-3.5 h-3.5 text-[#C4718E] dark:text-[#E5A4BA]" />
+                  <Check className="w-3.5 h-3.5 text-[#9E4B68] dark:text-[#E5A4BA]" />
                   <span>Copied</span>
                 </>
               ) : (
                 <>
-                  <Copy className="w-3.5 h-3.5 text-[#82796F] dark:text-[#A89F95]" />
+                  <Copy className="w-3.5 h-3.5 text-[#635B52] dark:text-[#A89F95]" />
                   <span>Copy</span>
                 </>
               )}
@@ -238,7 +247,7 @@ export const LocationViewModal: React.FC<LocationViewModalProps> = ({
                     className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                       travelMode === 'foot'
                         ? 'bg-[#171613] dark:bg-[#F5EFE3] text-[#F5EFE3] dark:text-[#171613]'
-                        : 'text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3]'
+                        : 'text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3]'
                     }`}
                   >
                     <Footprints className="w-3.5 h-3.5" />
@@ -253,7 +262,7 @@ export const LocationViewModal: React.FC<LocationViewModalProps> = ({
                     className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                       travelMode === 'driving'
                         ? 'bg-[#171613] dark:bg-[#F5EFE3] text-[#F5EFE3] dark:text-[#171613]'
-                        : 'text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3]'
+                        : 'text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3]'
                     }`}
                   >
                     <Car className="w-3.5 h-3.5" />
@@ -266,8 +275,8 @@ export const LocationViewModal: React.FC<LocationViewModalProps> = ({
                     <span className="text-sm font-bold text-[#171613] dark:text-[#F5EFE3] font-serif">
                       {formatDuration(routeInfo.durationSeconds)}
                     </span>
-                    <span className="text-[#82796F] dark:text-[#A89F95]">·</span>
-                    <span className="font-mono text-[#82796F] dark:text-[#A89F95] tabular-nums">
+                    <span className="text-[#635B52] dark:text-[#A89F95]">·</span>
+                    <span className="font-mono text-[#635B52] dark:text-[#A89F95] tabular-nums">
                       {formatDistance(routeInfo.distanceMeters)}
                     </span>
                   </div>
@@ -275,15 +284,15 @@ export const LocationViewModal: React.FC<LocationViewModalProps> = ({
               </div>
 
               <div className="flex flex-col gap-1.5 relative">
-                <div className="flex items-center justify-between text-[11px] text-[#82796F] dark:text-[#A89F95]">
+                <div className="flex items-center justify-between text-[11px] text-[#635B52] dark:text-[#A89F95]">
                   <span className="font-medium">Origin:</span>
                   <button
                     type="button"
                     onClick={handleUseGPS}
                     disabled={isLocatingGPS}
-                    className="text-[#171613] dark:text-[#F5EFE3] hover:text-[#C4718E] dark:hover:text-[#E5A4BA] flex items-center gap-1 font-semibold cursor-pointer"
+                    className="text-[#171613] dark:text-[#F5EFE3] hover:text-[#9E4B68] dark:hover:text-[#E5A4BA] flex items-center gap-1 font-semibold cursor-pointer"
                   >
-                    <LocateFixed className="w-3 h-3 text-[#C4718E] dark:text-[#E5A4BA]" />
+                    <LocateFixed className="w-3 h-3 text-[#9E4B68] dark:text-[#E5A4BA]" />
                     <span>{isLocatingGPS ? 'Detecting GPS...' : 'Use My GPS'}</span>
                   </button>
                 </div>
@@ -301,7 +310,7 @@ export const LocationViewModal: React.FC<LocationViewModalProps> = ({
                       <span className="w-2 h-2 rounded-full bg-[#D98BA5] shrink-0" />
                       <span className="font-medium truncate">{startPoint.name}</span>
                     </div>
-                    <ChevronDown className="w-3.5 h-3.5 text-[#82796F] dark:text-[#A89F95] shrink-0" />
+                    <ChevronDown className="w-3.5 h-3.5 text-[#635B52] dark:text-[#A89F95] shrink-0" />
                   </button>
 
                   {showStartPointDropdown && (
@@ -320,7 +329,7 @@ export const LocationViewModal: React.FC<LocationViewModalProps> = ({
                           <span className="font-medium text-[#171613] dark:text-[#F5EFE3]">
                             {sp.name}
                           </span>
-                          <span className="text-[10px] text-[#82796F] dark:text-[#A89F95] font-mono">
+                          <span className="text-[10px] text-[#635B52] dark:text-[#A89F95] font-mono">
                             {sp.isOffCampus ? 'Off-Campus' : 'Campus'}
                           </span>
                         </button>
@@ -331,7 +340,7 @@ export const LocationViewModal: React.FC<LocationViewModalProps> = ({
               </div>
 
               <div className="pt-2 border-t border-[#171613]/10 dark:border-white/10 flex flex-col gap-1.5">
-                <div className="text-[11px] font-medium text-[#82796F] dark:text-[#A89F95]">
+                <div className="text-[11px] font-medium text-[#635B52] dark:text-[#A89F95]">
                   Open in External Navigation App:
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -341,9 +350,9 @@ export const LocationViewModal: React.FC<LocationViewModalProps> = ({
                     rel="noreferrer"
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl glass-cream text-[#171613] dark:text-[#F5EFE3] hover:bg-[#F6E2E6]/70 dark:hover:bg-[#D98BA5]/20 text-xs font-medium transition-colors"
                   >
-                    <Navigation className="w-3.5 h-3.5 text-[#C4718E] dark:text-[#E5A4BA]" />
+                    <Navigation className="w-3.5 h-3.5 text-[#9E4B68] dark:text-[#E5A4BA]" />
                     <span>Google Maps</span>
-                    <ExternalLink className="w-3 h-3 text-[#82796F] dark:text-[#A89F95]" />
+                    <ExternalLink className="w-3 h-3 text-[#635B52] dark:text-[#A89F95]" />
                   </a>
 
                   <a
@@ -354,7 +363,7 @@ export const LocationViewModal: React.FC<LocationViewModalProps> = ({
                   >
                     <Compass className="w-3.5 h-3.5 text-[#171613] dark:text-[#F5EFE3]" />
                     <span>Apple Maps</span>
-                    <ExternalLink className="w-3 h-3 text-[#82796F] dark:text-[#A89F95]" />
+                    <ExternalLink className="w-3 h-3 text-[#635B52] dark:text-[#A89F95]" />
                   </a>
 
                   <a
@@ -363,9 +372,9 @@ export const LocationViewModal: React.FC<LocationViewModalProps> = ({
                     rel="noreferrer"
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl glass-cream text-[#171613] dark:text-[#F5EFE3] hover:bg-[#F6E2E6]/70 dark:hover:bg-[#D98BA5]/20 text-xs font-medium transition-colors"
                   >
-                    <Share2 className="w-3.5 h-3.5 text-[#C4718E] dark:text-[#E5A4BA]" />
+                    <Share2 className="w-3.5 h-3.5 text-[#9E4B68] dark:text-[#E5A4BA]" />
                     <span>OpenStreetMap</span>
-                    <ExternalLink className="w-3 h-3 text-[#82796F] dark:text-[#A89F95]" />
+                    <ExternalLink className="w-3 h-3 text-[#635B52] dark:text-[#A89F95]" />
                   </a>
                 </div>
               </div>
@@ -378,9 +387,9 @@ export const LocationViewModal: React.FC<LocationViewModalProps> = ({
                 </p>
               )}
 
-              <div className="flex items-center justify-between text-xs text-[#82796F] dark:text-[#A89F95] pt-2 border-t border-[#171613]/10 dark:border-white/10 flex-wrap gap-2">
+              <div className="flex items-center justify-between text-xs text-[#635B52] dark:text-[#A89F95] pt-2 border-t border-[#171613]/10 dark:border-white/10 flex-wrap gap-2">
                 <div className="flex items-center gap-1.5 font-mono text-[11px] text-[#171613] dark:text-[#F5EFE3]">
-                  <span className="text-[#82796F] dark:text-[#A89F95]">Coordinates:</span>
+                  <span className="text-[#635B52] dark:text-[#A89F95]">Coordinates:</span>
                   <span>
                     {location.coordinates[0].toFixed(5)}° N, {location.coordinates[1].toFixed(5)}° E
                   </span>
@@ -390,7 +399,7 @@ export const LocationViewModal: React.FC<LocationViewModalProps> = ({
                   href={googleMapsUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#C4718E] dark:text-[#E5A4BA] hover:text-[#171613] dark:hover:text-[#F5EFE3] underline underline-offset-2"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#9E4B68] dark:text-[#E5A4BA] hover:text-[#171613] dark:hover:text-[#F5EFE3] underline underline-offset-2"
                 >
                   <span>View in Google Maps</span>
                   <ExternalLink className="w-3 h-3" />

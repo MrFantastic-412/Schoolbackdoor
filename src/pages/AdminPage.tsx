@@ -217,7 +217,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     announcementUrgency: 'high' as 'normal' | 'high',
     isPinned: true,
     isFeatured: true,
-    distributionScope: 'all' as 'feed' | 'nearby' | 'all',
+    distributionScope: 'global' as 'standard' | 'featured' | 'global',
   });
   const [isPublishingAdminPost, setIsPublishingAdminPost] = useState(false);
   const [editPostTarget, setEditPostTarget] = useState<AdminContentPost | null>(null);
@@ -226,7 +226,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     isPinned: false,
     isFeatured: false,
     isAnnouncement: false,
-    distributionScope: 'feed' as 'feed' | 'nearby' | 'all',
+    distributionScope: 'standard' as 'standard' | 'featured' | 'global',
   });
 
   // User Modals
@@ -340,14 +340,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   const isAdmin = profile.role === 'admin';
 
+  const errorTimerRef = useRef<number | null>(null);
+  const messageTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (errorTimerRef.current) window.clearTimeout(errorTimerRef.current);
+      if (messageTimerRef.current) window.clearTimeout(messageTimerRef.current);
+    };
+  }, []);
+
   const showFeedback = useCallback((msg: string, isErr = false) => {
     triggerHaptic(isErr ? 'error' : 'success');
     if (isErr) {
       setActionError(msg);
-      setTimeout(() => setActionError(null), 4500);
+      if (errorTimerRef.current) window.clearTimeout(errorTimerRef.current);
+      errorTimerRef.current = window.setTimeout(() => setActionError(null), 4500);
     } else {
       setActionMessage(msg);
-      setTimeout(() => setActionMessage(null), 4000);
+      if (messageTimerRef.current) window.clearTimeout(messageTimerRef.current);
+      messageTimerRef.current = window.setTimeout(() => setActionMessage(null), 4000);
     }
   }, []);
 
@@ -509,11 +521,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       .then((res) => {
         if (active) setUsers(res);
       })
-      .catch(() => {});
+      .catch((err: any) => {
+        if (active) showFeedback(err?.message || 'Failed to filter user directory.', true);
+      });
     return () => {
       active = false;
     };
-  }, [isAdmin, debouncedUserSearch, userRoleFilter, userStatusFilter]);
+  }, [isAdmin, debouncedUserSearch, userRoleFilter, userStatusFilter, showFeedback]);
 
   useEffect(() => {
     if (!isAdmin || !didInitialLoadRef.current) return;
@@ -526,22 +540,29 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           setComments(res.comments);
         }
       })
-      .catch(() => {});
+      .catch((err: any) => {
+        if (active) showFeedback(err?.message || 'Failed to search content.', true);
+      });
     return () => {
       active = false;
     };
-  }, [isAdmin, debouncedContentSearch]);
+  }, [isAdmin, debouncedContentSearch, showFeedback]);
 
   useEffect(() => {
     if (!isAdmin || !didInitialLoadRef.current) return;
     let active = true;
-    api.adminGetAnalytics(analyticsRange).then((res) => {
-      if (active && res) setAnalytics(res);
-    });
+    api
+      .adminGetAnalytics(analyticsRange)
+      .then((res) => {
+        if (active && res) setAnalytics(res);
+      })
+      .catch((err: any) => {
+        if (active) showFeedback(err?.message || 'Failed to load analytics range.', true);
+      });
     return () => {
       active = false;
     };
-  }, [isAdmin, analyticsRange]);
+  }, [isAdmin, analyticsRange, showFeedback]);
 
   useEffect(() => {
     if (!isAdmin || !didInitialLoadRef.current) return;
@@ -553,23 +574,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       })
       .then((res) => {
         if (active) setPaymentData(res);
+      })
+      .catch((err: any) => {
+        if (active) showFeedback(err?.message || 'Failed to filter payment records.', true);
       });
     return () => {
       active = false;
     };
-  }, [isAdmin, paymentStatusFilter, debouncedPaymentSearch]);
+  }, [isAdmin, paymentStatusFilter, debouncedPaymentSearch, showFeedback]);
 
   if (!isAdmin) {
     return (
       <div className="max-w-xl mx-auto my-12 px-4">
         <GlassCard tone="strong" padding="lg" className="text-center">
           <div className="w-12 h-12 rounded-2xl bg-[#F6E2E6] dark:bg-[#4A2532]/75 border border-[#D98BA5]/40 flex items-center justify-center mx-auto mb-3">
-            <ShieldAlert className="w-6 h-6 text-[#C4718E] dark:text-[#E5A4BA]" />
+            <ShieldAlert className="w-6 h-6 text-[#9E4B68] dark:text-[#E5A4BA]" />
           </div>
           <h2 className="font-serif text-xl font-bold text-[#171613] dark:text-[#F5EFE3]">
             Admin Role Required
           </h2>
-          <p className="text-xs text-[#82796F] dark:text-[#A89F95] mt-2 leading-relaxed">
+          <p className="text-xs text-[#635B52] dark:text-[#A89F95] mt-2 leading-relaxed">
             The Schoolbackdoor Admin Dashboard is strictly restricted to the authorized THEBACKDOOR Admin account. Moderators and students cannot access full Admin analytics, settings, or financial records.
           </p>
           {onNavigateToTab && (
@@ -634,7 +658,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         announcementUrgency: 'high',
         isPinned: true,
         isFeatured: true,
-        distributionScope: 'all',
+        distributionScope: 'global',
       });
       await loadAll();
     } catch (err: any) {
@@ -866,14 +890,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       <GlassCard tone="cream" padding="md" className="mb-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-[11px] font-mono text-[#82796F] dark:text-[#A89F95] uppercase tracking-wider">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#C4718E] dark:text-[#E5A4BA]" />
+            <div className="flex items-center gap-2 text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase tracking-wider">
+              <ShieldCheck className="w-3.5 h-3.5 text-[#9E4B68] dark:text-[#E5A4BA]" />
               <span>THEBACKDOOR Admin Control · Analytics &amp; Governance</span>
             </div>
             <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#171613] dark:text-[#F5EFE3] mt-1">
               Admin Dashboard
             </h1>
-            <p className="text-xs text-[#82796F] dark:text-[#A89F95] mt-0.5">
+            <p className="text-xs text-[#635B52] dark:text-[#A89F95] mt-0.5">
               Authenticated as <span className="font-semibold text-[#171613] dark:text-[#F5EFE3]">{profile.name}</span> ({profile.handle}) · Real-time SQLite telemetry
             </p>
           </div>
@@ -895,7 +919,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {actionMessage && (
         <div className="mb-4 p-3.5 rounded-2xl glass-pink-tint border border-[#D98BA5]/50 text-[#171613] dark:text-[#F5EFE3] text-xs flex items-center justify-between gap-2 animate-sb-in">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA] shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0" />
             <span className="font-medium">{actionMessage}</span>
           </div>
           <button
@@ -925,9 +949,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
       {/* Pending / Escalated Reports Alert */}
       {(pendingReportsCount > 0 || escalatedReportsCount > 0) && section !== 'reports' && (
-        <div className="mb-4 p-3.5 rounded-2xl bg-[#F6E2E6]/90 dark:bg-[#4A2532]/65 border border-[#C4718E]/60 text-[#171613] dark:text-[#F5EFE3] text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-sb-in">
+        <div className="mb-4 p-3.5 rounded-2xl bg-[#F6E2E6]/90 dark:bg-[#4A2532]/65 border border-[#9E4B68]/60 text-[#171613] dark:text-[#F5EFE3] text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-sb-in">
           <div className="flex items-center gap-2.5">
-            <Flag className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA] shrink-0" />
+            <Flag className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0" />
             <span>
               <strong className="tabular-nums">{pendingReportsCount}</strong> pending report(s)
               {escalatedReportsCount > 0 && (
@@ -959,7 +983,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               className={`px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-all border ${
                 active
                   ? 'glass-pink text-[#171613] border-[#D98BA5]/60 font-semibold shadow-sm'
-                  : 'glass-subtle text-[#82796F] dark:text-[#A89F95] border-[#171613]/10 dark:border-white/10 hover:text-[#171613] dark:hover:text-[#F5EFE3] hover:bg-[#FFFCF7]/80 dark:hover:bg-white/10'
+                  : 'glass-subtle text-[#635B52] dark:text-[#A89F95] border-[#171613]/10 dark:border-white/10 hover:text-[#171613] dark:hover:text-[#F5EFE3] hover:bg-[#FFFCF7]/80 dark:hover:bg-white/10'
               }`}
             >
               {t.icon}
@@ -1046,14 +1070,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                 <GlassCard tone="cream" padding="md" className="flex items-center gap-3.5">
                   <div className="w-11 h-11 rounded-xl bg-[#F6E2E6] dark:bg-[#4A2532]/75 border border-[#D98BA5]/50 flex items-center justify-center shrink-0">
-                    <Users className="w-5 h-5 text-[#C4718E] dark:text-[#E5A4BA]" />
+                    <Users className="w-5 h-5 text-[#9E4B68] dark:text-[#E5A4BA]" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[11px] font-medium text-[#82796F] dark:text-[#A89F95]">Total Users</div>
+                    <div className="text-[11px] font-medium text-[#635B52] dark:text-[#A89F95]">Total Users</div>
                     <div className="text-2xl font-serif font-bold text-[#171613] dark:text-[#F5EFE3] tabular-nums leading-tight">
                       {stats.users.total.toLocaleString()}
                     </div>
-                    <div className="text-[11px] text-[#C4718E] dark:text-[#E5A4BA] font-medium tabular-nums truncate">
+                    <div className="text-[11px] text-[#9E4B68] dark:text-[#E5A4BA] font-medium tabular-nums truncate">
                       {stats.users.onlineTotal ?? 0} online · DAU {stats.users.dau ?? 0}
                     </div>
                   </div>
@@ -1061,14 +1085,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
                 <GlassCard tone="cream" padding="md" className="flex items-center gap-3.5">
                   <div className="w-11 h-11 rounded-xl bg-[#F6E2E6] dark:bg-[#4A2532]/75 border border-[#D98BA5]/50 flex items-center justify-center shrink-0">
-                    <MessageSquare className="w-5 h-5 text-[#C4718E] dark:text-[#E5A4BA]" />
+                    <MessageSquare className="w-5 h-5 text-[#9E4B68] dark:text-[#E5A4BA]" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[11px] font-medium text-[#82796F] dark:text-[#A89F95]">Total Posts</div>
+                    <div className="text-[11px] font-medium text-[#635B52] dark:text-[#A89F95]">Total Posts</div>
                     <div className="text-2xl font-serif font-bold text-[#171613] dark:text-[#F5EFE3] tabular-nums leading-tight">
                       {stats.content.posts.toLocaleString()}
                     </div>
-                    <div className="text-[11px] text-[#82796F] dark:text-[#A89F95] tabular-nums truncate">
+                    <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] tabular-nums truncate">
                       +{stats.content.posts24h ?? 0} in 24h · {stats.content.comments} replies
                     </div>
                   </div>
@@ -1076,14 +1100,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
                 <GlassCard tone="cream" padding="md" className="flex items-center gap-3.5">
                   <div className="w-11 h-11 rounded-xl bg-[#F6E2E6] dark:bg-[#4A2532]/75 border border-[#D98BA5]/50 flex items-center justify-center shrink-0">
-                    <UserCheck className="w-5 h-5 text-[#C4718E] dark:text-[#E5A4BA]" />
+                    <UserCheck className="w-5 h-5 text-[#9E4B68] dark:text-[#E5A4BA]" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[11px] font-medium text-[#82796F] dark:text-[#A89F95]">Moderators &amp; Groups</div>
+                    <div className="text-[11px] font-medium text-[#635B52] dark:text-[#A89F95]">Moderators &amp; Groups</div>
                     <div className="text-2xl font-serif font-bold text-[#171613] dark:text-[#F5EFE3] tabular-nums leading-tight">
                       {moderators.length} mod{moderators.length === 1 ? '' : 's'}
                     </div>
-                    <div className="text-[11px] text-[#82796F] dark:text-[#A89F95] tabular-nums truncate">
+                    <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] tabular-nums truncate">
                       {stats.content.communities} communities · {stats.content.messages.toLocaleString()} msgs
                     </div>
                   </div>
@@ -1091,14 +1115,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
                 <GlassCard tone="cream" padding="md" className="flex items-center gap-3.5">
                   <div className="w-11 h-11 rounded-xl bg-[#F6E2E6] dark:bg-[#4A2532]/75 border border-[#D98BA5]/50 flex items-center justify-center shrink-0">
-                    <HardDrive className="w-5 h-5 text-[#C4718E] dark:text-[#E5A4BA]" />
+                    <HardDrive className="w-5 h-5 text-[#9E4B68] dark:text-[#E5A4BA]" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[11px] font-medium text-[#82796F] dark:text-[#A89F95]">Storage Used</div>
+                    <div className="text-[11px] font-medium text-[#635B52] dark:text-[#A89F95]">Storage Used</div>
                     <div className="text-2xl font-serif font-bold text-[#171613] dark:text-[#F5EFE3] tabular-nums leading-tight">
                       {storage ? formatBytes(storage.totalUsedBytes) : stats.storage.totalFormatted}
                     </div>
-                    <div className="text-[11px] text-[#82796F] dark:text-[#A89F95] tabular-nums truncate">
+                    <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] tabular-nums truncate">
                       {storage ? `${storage.usagePercent}% of ${storage.quotaGb} GB` : 'SQLite WAL Active'}
                     </div>
                   </div>
@@ -1112,7 +1136,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <h2 className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3]">
                         Platform Telemetry
                       </h2>
-                      <p className="text-[11px] text-[#82796F] dark:text-[#A89F95]">
+                      <p className="text-[11px] text-[#635B52] dark:text-[#A89F95]">
                         Verified SQLite user reach vs. platform activity volume
                       </p>
                     </div>
@@ -1163,26 +1187,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         </g>
                       ))}
                       {aPts.map((pt) => (
-                        <circle key={`a-${pt.label}`} cx={pt.x} cy={pt.y} r="3.6" fill="#C4718E" stroke="var(--sb-cream)" strokeWidth="1.5" />
+                        <circle key={`a-${pt.label}`} cx={pt.x} cy={pt.y} r="3.6" fill="#9E4B68" stroke="var(--sb-cream)" strokeWidth="1.5" />
                       ))}
                     </svg>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-[#171613]/8 dark:border-white/10 text-[11px]">
                     <div className="flex flex-col">
-                      <span className="text-[#82796F] dark:text-[#A89F95]">7d Retention</span>
+                      <span className="text-[#635B52] dark:text-[#A89F95]">7d Retention</span>
                       <span className="font-mono font-semibold text-[#171613] dark:text-[#F5EFE3] tabular-nums">
                         {analytics?.users.retention7dRate ?? 0}%
                       </span>
                     </div>
                     <div className="flex flex-col">
-                      <span className="text-[#82796F] dark:text-[#A89F95]">Ad Campaigns (CTR)</span>
+                      <span className="text-[#635B52] dark:text-[#A89F95]">Ad Campaigns (CTR)</span>
                       <span className="font-mono font-semibold text-[#171613] dark:text-[#F5EFE3] tabular-nums">
                         {analytics?.advertisements.activeCampaigns ?? 0} active · {analytics?.advertisements.ctrPercent ?? 0}%
                       </span>
                     </div>
                     <div className="flex flex-col">
-                      <span className="text-[#82796F] dark:text-[#A89F95]">SQLite Latency</span>
+                      <span className="text-[#635B52] dark:text-[#A89F95]">SQLite Latency</span>
                       <span className="font-mono font-semibold text-[#171613] dark:text-[#F5EFE3] tabular-nums">
                         {stats.system.dbLatencyMs ?? 0} ms
                       </span>
@@ -1193,7 +1217,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <GlassCard tone="cream" padding="md" className="lg:col-span-4 flex flex-col items-center justify-between text-center gap-3">
                   <div className="w-full text-left">
                     <h2 className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3]">Storage Quota</h2>
-                    <p className="text-[11px] text-[#82796F] dark:text-[#A89F95]">10 GB application allocation</p>
+                    <p className="text-[11px] text-[#635B52] dark:text-[#A89F95]">10 GB application allocation</p>
                   </div>
                   <div className="relative w-32 h-32 flex items-center justify-center my-1">
                     <svg viewBox="0 0 120 120" className="w-full h-full -rotate-90">
@@ -1218,17 +1242,17 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <GlassCard tone="cream" padding="md" className="space-y-2 text-xs">
                   <div className="font-serif font-bold text-sm text-[#171613] dark:text-[#F5EFE3]">Moderation &amp; Safety Queue</div>
-                  <div className="flex justify-between text-[#82796F] dark:text-[#A89F95]">
+                  <div className="flex justify-between text-[#635B52] dark:text-[#A89F95]">
                     <span>Pending / Escalated Reports</span>
-                    <span className="font-mono font-semibold text-[#C4718E] dark:text-[#E5A4BA] tabular-nums">
+                    <span className="font-mono font-semibold text-[#9E4B68] dark:text-[#E5A4BA] tabular-nums">
                       {pendingReportsCount} / {escalatedReportsCount}
                     </span>
                   </div>
-                  <div className="flex justify-between text-[#82796F] dark:text-[#A89F95]">
+                  <div className="flex justify-between text-[#635B52] dark:text-[#A89F95]">
                     <span>Pending Appeals</span>
-                    <span className="font-mono font-semibold text-[#C4718E] dark:text-[#E5A4BA] tabular-nums">{pendingAppealsCount}</span>
+                    <span className="font-mono font-semibold text-[#9E4B68] dark:text-[#E5A4BA] tabular-nums">{pendingAppealsCount}</span>
                   </div>
-                  <div className="flex justify-between text-[#82796F] dark:text-[#A89F95]">
+                  <div className="flex justify-between text-[#635B52] dark:text-[#A89F95]">
                     <span>Suspended / Restricted Accounts</span>
                     <span className="font-mono font-semibold text-[#171613] dark:text-[#F5EFE3] tabular-nums">
                       {stats.users.suspended} / {analytics?.users.restrictedUsers ?? 0}
@@ -1282,7 +1306,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           <GlassCard tone="cream" padding="sm" className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2 flex-1">
               <div className="relative flex-1 min-w-[200px]">
-                <Search className="w-3.5 h-3.5 text-[#82796F] dark:text-[#A89F95] absolute left-3 top-2.5" />
+                <Search className="w-3.5 h-3.5 text-[#635B52] dark:text-[#A89F95] absolute left-3 top-2.5" />
                 <input
                   type="text"
                   value={userSearch}
@@ -1321,7 +1345,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           <GlassCard tone="cream" padding="none" className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#82796F] dark:text-[#A89F95] uppercase">
+                <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase">
                   <th className="p-3">Account</th>
                   <th className="p-3">Academic Zone</th>
                   <th className="p-3">Role</th>
@@ -1336,17 +1360,17 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <tr key={u.id} className="hover:bg-[#FFFCF7]/65 dark:hover:bg-white/5 transition-colors">
                       <td className="p-3">
                         <div className="font-semibold text-[#171613] dark:text-[#F5EFE3]">{u.name}</div>
-                        <div className="text-[11px] text-[#82796F] dark:text-[#A89F95] font-mono">
+                        <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] font-mono">
                           {u.handle}
                         </div>
-                        <div className="text-[10px] text-[#82796F] dark:text-[#A89F95] font-mono tabular-nums">
+                        <div className="text-[10px] text-[#635B52] dark:text-[#A89F95] font-mono tabular-nums">
                           {u.matricNumber}
                           {u.warningsCount ? ` · ${u.warningsCount} warning(s)` : ''}
                         </div>
                       </td>
                       <td className="p-3">
                         <div className="text-[#171613] dark:text-[#F5EFE3]">{u.department}</div>
-                        <div className="text-[11px] text-[#82796F] dark:text-[#A89F95]">{u.level} · {u.campus}</div>
+                        <div className="text-[11px] text-[#635B52] dark:text-[#A89F95]">{u.level} · {u.campus}</div>
                       </td>
                       <td className="p-3 font-mono text-[11px] uppercase text-[#171613] dark:text-[#F5EFE3]">{u.role}</td>
                       <td className="p-3">
@@ -1489,7 +1513,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             </div>
             {(contentSubTab === 'posts' || contentSubTab === 'comments') && (
               <div className="relative w-full sm:w-64">
-                <Search className="w-3.5 h-3.5 text-[#82796F] dark:text-[#A89F95] absolute left-3 top-2.5" />
+                <Search className="w-3.5 h-3.5 text-[#635B52] dark:text-[#A89F95] absolute left-3 top-2.5" />
                 <input
                   type="text"
                   value={contentSearch}
@@ -1508,10 +1532,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <form onSubmit={handlePublishAdminPost} className="space-y-3 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3] flex items-center gap-2">
-                      <Megaphone className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA]" />
+                      <Megaphone className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
                       <span>Publish Official Admin Post or Announcement</span>
                     </h2>
-                    <span className="text-[11px] font-mono text-[#82796F] dark:text-[#A89F95]">
+                    <span className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95]">
                       Clearly badged as Official Admin Notice
                     </span>
                   </div>
@@ -1558,9 +1582,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         onChange={(e) => setAdminPostForm({ ...adminPostForm, distributionScope: e.target.value as any })}
                         className="px-2.5 py-1.5 glass-input rounded-lg text-xs"
                       >
-                        <option value="all">Push: All Feeds</option>
-                        <option value="feed">Push: Main Feeds</option>
-                        <option value="nearby">Push: Nearby Zone</option>
+                        <option value="global">Push: Global Broadcast</option>
+                        <option value="featured">Push: Featured Feeds</option>
+                        <option value="standard">Push: Standard Feed</option>
                       </select>
                       <select
                         value={adminPostForm.areaKey}
@@ -1594,16 +1618,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <div className="space-y-1 flex-1">
                       <div className="flex flex-wrap items-center gap-2 text-[11px]">
                         <span className="font-semibold text-xs text-[#171613] dark:text-[#F5EFE3]">{p.authorName}</span>
-                        <span className="font-mono text-[#82796F] dark:text-[#A89F95]">{p.authorHandle}</span>
+                        <span className="font-mono text-[#635B52] dark:text-[#A89F95]">{p.authorHandle}</span>
                         {p.isAdminPost && (
-                          <span className="font-semibold text-[#C4718E] dark:text-[#E5A4BA]">· Official Admin Notice</span>
+                          <span className="font-semibold text-[#9E4B68] dark:text-[#E5A4BA]">· Official Admin Notice</span>
                         )}
                         {p.isPinned && <span className="font-semibold text-[#171613] dark:text-[#F5EFE3]">· Pinned</span>}
-                        {p.isFeatured && <span className="font-semibold text-[#C4718E]">· Featured ({p.distributionScope || 'all'})</span>}
-                        {p.isHidden && <span className="font-semibold text-[#C4718E]">· Hidden</span>}
+                        {p.isFeatured && <span className="font-semibold text-[#9E4B68]">· Featured ({p.distributionScope || 'global'})</span>}
+                        {p.isHidden && <span className="font-semibold text-[#9E4B68]">· Hidden</span>}
                       </div>
                       <p className="text-[#171613]/85 dark:text-[#F5EFE3]/85 leading-relaxed">{p.content}</p>
-                      <div className="text-[11px] text-[#82796F] dark:text-[#A89F95] font-mono tabular-nums">
+                      <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] font-mono tabular-nums">
                         Views: {p.viewsCount ?? 0} · Likes: {p.likesCount} · Comments: {p.commentsCount} ·{' '}
                         {new Date(p.createdAt).toLocaleString()}
                       </div>
@@ -1618,7 +1642,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             isPinned: p.isPinned,
                             isFeatured: Boolean(p.isFeatured),
                             isAnnouncement: p.isAnnouncement,
-                            distributionScope: (p.distributionScope as any) || 'feed',
+                            distributionScope: (p.distributionScope as any) || 'standard',
                           });
                         }}
                         className="px-2.5 py-1 rounded-lg border border-[#171613]/15 dark:border-white/15 bg-[#FFFCF7]/75 dark:bg-white/8 text-[#171613] dark:text-[#F5EFE3] flex items-center gap-1 cursor-pointer"
@@ -1646,7 +1670,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         type="button"
                         onClick={async () => {
                           try {
-                            await api.adminTogglePostFeature(p.id, !p.isFeatured, !p.isFeatured ? 'all' : 'feed');
+                            await api.adminTogglePostFeature(p.id, !p.isFeatured, !p.isFeatured ? 'global' : 'standard');
                             showFeedback(p.isFeatured ? 'Removed featured boost.' : 'Post featured across campus feeds.');
                             await loadAll();
                           } catch (err: any) {
@@ -1655,7 +1679,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         }}
                         className={`px-2.5 py-1 rounded-lg border flex items-center gap-1 cursor-pointer ${
                           p.isFeatured
-                            ? 'bg-[#D98BA5] text-[#171613] border-[#C4718E]/40 font-semibold'
+                            ? 'bg-[#D98BA5] text-[#171613] border-[#9E4B68]/40 font-semibold'
                             : 'border-[#171613]/15 dark:border-white/15 bg-[#FFFCF7]/75 dark:bg-white/8 text-[#171613] dark:text-[#F5EFE3]'
                         }`}
                       >
@@ -1706,19 +1730,23 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <GlassCard key={c.id} tone="cream" padding="sm" className="text-xs flex items-start justify-between gap-3">
                   <div>
                     <div className="font-semibold text-[#171613] dark:text-[#F5EFE3]">
-                      {c.authorName} <span className="font-mono font-normal text-[#82796F] dark:text-[#A89F95]">{c.authorHandle}</span>
+                      {c.authorName} <span className="font-mono font-normal text-[#635B52] dark:text-[#A89F95]">{c.authorHandle}</span>
                     </div>
                     <p className="text-[#171613]/85 dark:text-[#F5EFE3]/85 mt-1">{c.content}</p>
-                    <div className="text-[10px] text-[#82796F] dark:text-[#A89F95] font-mono mt-1">
+                    <div className="text-[10px] text-[#635B52] dark:text-[#A89F95] font-mono mt-1">
                       Post: {c.postId} · {new Date(c.createdAt).toLocaleString()}
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={async () => {
-                      await api.adminDeleteComment(c.id);
-                      showFeedback('Comment removed.');
-                      await loadAll();
+                      try {
+                        await api.adminDeleteComment(c.id);
+                        showFeedback('Comment removed.');
+                        await loadAll();
+                      } catch (err: any) {
+                        showFeedback(err?.message || 'Failed to delete comment.', true);
+                      }
                     }}
                     className="px-2.5 py-1 rounded-lg bg-[#171613] dark:bg-[#23211C] text-[#F5EFE3] cursor-pointer shrink-0"
                   >
@@ -1733,7 +1761,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             <GlassCard tone="cream" padding="none" className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#82796F] dark:text-[#A89F95] uppercase">
+                  <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase">
                     <th className="p-3">Community</th>
                     <th className="p-3">Zone</th>
                     <th className="p-3">Members / Posts</th>
@@ -1746,22 +1774,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <tr key={c.id} className="hover:bg-[#FFFCF7]/65 dark:hover:bg-white/5">
                       <td className="p-3">
                         <div className="font-semibold text-[#171613] dark:text-[#F5EFE3]">
-                          {c.name} <span className="font-mono text-[#82796F] dark:text-[#A89F95]">({c.acronym})</span>
+                          {c.name} <span className="font-mono text-[#635B52] dark:text-[#A89F95]">({c.acronym})</span>
                         </div>
-                        <div className="text-[11px] text-[#82796F] dark:text-[#A89F95] line-clamp-1">{c.description}</div>
+                        <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] line-clamp-1">{c.description}</div>
                       </td>
-                      <td className="p-3 text-[#82796F] dark:text-[#A89F95]">{c.category} · {c.location}</td>
+                      <td className="p-3 text-[#635B52] dark:text-[#A89F95]">{c.category} · {c.location}</td>
                       <td className="p-3 font-mono tabular-nums">{c.memberCount} / {c.postsCount}</td>
                       <td className="p-3">
                         <button
                           type="button"
                           onClick={async () => {
-                            await api.adminUpdateCommunity(c.id, { isVerified: !c.isVerified });
-                            showFeedback(`${c.acronym} verification updated.`);
-                            await loadAll();
+                            try {
+                              await api.adminUpdateCommunity(c.id, { isVerified: !c.isVerified });
+                              showFeedback(`${c.acronym} verification updated.`);
+                              await loadAll();
+                            } catch (err: any) {
+                              showFeedback(err?.message || 'Failed to update community verification.', true);
+                            }
                           }}
                           className={`px-2.5 py-1 rounded-lg text-[10px] font-medium cursor-pointer border ${
-                            c.isVerified ? 'bg-[#D98BA5] text-[#171613] border-[#C4718E]/40 font-semibold' : 'bg-[#E8DDCC]/70 dark:bg-[#2A2722]'
+                            c.isVerified ? 'bg-[#D98BA5] text-[#171613] border-[#9E4B68]/40 font-semibold' : 'bg-[#E8DDCC]/70 dark:bg-[#2A2722]'
                           }`}
                         >
                           {c.isVerified ? 'Verified' : 'Unverified'}
@@ -1781,9 +1813,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         <button
                           type="button"
                           onClick={async () => {
-                            await api.adminDeleteCommunity(c.id);
-                            showFeedback(`Deleted community ${c.name}.`);
-                            await loadAll();
+                            try {
+                              await api.adminDeleteCommunity(c.id);
+                              showFeedback(`Deleted community ${c.name}.`);
+                              await loadAll();
+                            } catch (err: any) {
+                              showFeedback(err?.message || 'Failed to delete community.', true);
+                            }
                           }}
                           className="px-2.5 py-1 rounded-lg bg-[#171613] dark:bg-[#23211C] text-[#F5EFE3] cursor-pointer"
                         >
@@ -1806,7 +1842,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <GlassCard tone="cream" padding="none" className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#82796F] dark:text-[#A89F95] uppercase">
+                    <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase">
                       <th className="p-3">Thread</th>
                       <th className="p-3">Type</th>
                       <th className="p-3">Members</th>
@@ -1820,7 +1856,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         <td className="p-3 font-medium">
                           {ch.title}
                           {ch.pendingReportsCount > 0 && (
-                            <span className="ml-2 text-[11px] font-semibold text-[#C4718E]">({ch.pendingReportsCount} reported)</span>
+                            <span className="ml-2 text-[11px] font-semibold text-[#9E4B68]">({ch.pendingReportsCount} reported)</span>
                           )}
                         </td>
                         <td className="p-3 font-mono uppercase text-[11px]">{ch.type}</td>
@@ -1841,9 +1877,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           <button
                             type="button"
                             onClick={async () => {
-                              await api.adminDeleteChat(ch.id, 'Removed by Admin moderation');
-                              showFeedback(`Deleted thread "${ch.title}".`);
-                              await loadAll();
+                              try {
+                                await api.adminDeleteChat(ch.id, 'Removed by Admin moderation');
+                                showFeedback(`Deleted thread "${ch.title}".`);
+                                await loadAll();
+                              } catch (err: any) {
+                                showFeedback(err?.message || 'Failed to delete chat thread.', true);
+                              }
                             }}
                             className="px-2.5 py-1 rounded-lg bg-[#171613] dark:bg-[#23211C] text-[#F5EFE3] cursor-pointer"
                           >
@@ -1863,7 +1903,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <GlassCard tone="cream" padding="md" className="md:col-span-5 h-fit">
                 <form onSubmit={handleBroadcastNotification} className="space-y-3 text-xs">
                   <h3 className="font-serif font-bold text-base flex items-center gap-2">
-                    <Bell className="w-4 h-4 text-[#C4718E]" />
+                    <Bell className="w-4 h-4 text-[#9E4B68]" />
                     <span>Broadcast Platform Notification</span>
                   </h3>
                   <GlassInput
@@ -1901,9 +1941,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   <div key={n.id} className="p-3 rounded-xl border border-[#171613]/10 dark:border-white/10 bg-[#FFFCF7]/75 dark:bg-white/5">
                     <div className="flex justify-between gap-2">
                       <span className="font-semibold">{n.title}</span>
-                      <span className="font-mono text-[10px] text-[#82796F]">to {n.recipientHandle || n.userId}</span>
+                      <span className="font-mono text-[10px] text-[#635B52] dark:text-[#A89F95]">to {n.recipientHandle || n.userId}</span>
                     </div>
-                    <p className="text-[#82796F] dark:text-[#A89F95] mt-0.5">{n.body}</p>
+                    <p className="text-[#635B52] dark:text-[#A89F95] mt-0.5">{n.body}</p>
                   </div>
                 ))}
               </GlassCard>
@@ -1931,7 +1971,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     className={`px-2.5 py-1 rounded-lg border capitalize cursor-pointer ${
                       reportFilter === rf
                         ? 'bg-[#171613] dark:bg-[#F5EFE3] text-[#F5EFE3] dark:text-[#171613] border-transparent'
-                        : 'border-[#171613]/10 dark:border-white/10 text-[#82796F] dark:text-[#A89F95]'
+                        : 'border-[#171613]/10 dark:border-white/10 text-[#635B52] dark:text-[#A89F95]'
                     }`}
                   >
                     {rf === 'escalated' ? `Escalated (${escalatedReportsCount})` : rf}
@@ -1952,14 +1992,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <span className="font-mono uppercase text-[11px] font-semibold">
                         {r.target_type} · {r.reason}
                         {r.escalated_to_admin && (
-                          <span className="text-[#C4718E] ml-2">
+                          <span className="text-[#9E4B68] ml-2">
                             · Escalated by {r.escalated_by_handle || 'Moderator'}
                           </span>
                         )}
                       </span>
-                      <span className="font-mono text-[11px] uppercase text-[#82796F]">{r.status}</span>
+                      <span className="font-mono text-[11px] uppercase text-[#635B52] dark:text-[#A89F95]">{r.status}</span>
                     </div>
-                    <p className="text-[#82796F] dark:text-[#A89F95]">{r.details || 'No statement provided.'}</p>
+                    <p className="text-[#635B52] dark:text-[#A89F95]">{r.details || 'No statement provided.'}</p>
                     {r.escalation_reason && (
                       <div className="p-2.5 rounded-xl bg-[#F6E2E6]/70 dark:bg-[#4A2532]/65 border border-[#D98BA5]/50 text-[#171613] dark:text-[#F5EFE3]">
                         <strong>Moderator Escalation Note:</strong> {r.escalation_reason}
@@ -1967,7 +2007,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     )}
                     {targetPost && (
                       <div className="p-2.5 rounded-xl bg-[#FFFCF7]/75 dark:bg-white/5 border border-[#171613]/10 dark:border-white/10">
-                        <div className="flex justify-between text-[11px] text-[#82796F]">
+                        <div className="flex justify-between text-[11px] text-[#635B52] dark:text-[#A89F95]">
                           <span>{targetPost.authorName} ({targetPost.authorHandle})</span>
                           <span className="font-mono">{targetPost.isHidden ? 'Hidden' : 'Visible'}</span>
                         </div>
@@ -1975,7 +2015,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       </div>
                     )}
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#171613]/10 dark:border-white/10">
-                      <span className="text-[11px] text-[#82796F] font-mono">
+                      <span className="text-[11px] text-[#635B52] dark:text-[#A89F95] font-mono">
                         Reporter: {r.reporter_handle || r.reporter_id} · Target: {r.target_id}
                       </span>
                       {r.status !== 'resolved' && r.status !== 'dismissed' && (
@@ -1984,10 +2024,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             <button
                               type="button"
                               onClick={async () => {
-                                await api.adminTogglePostVisibility(targetPost.id, true);
-                                await api.updateAdminReport(r.id, 'resolved', 'Post hidden by Admin');
-                                showFeedback('Post hidden and report resolved.');
-                                await loadAll();
+                                try {
+                                  await api.adminTogglePostVisibility(targetPost.id, true);
+                                  await api.updateAdminReport(r.id, 'resolved', 'Post hidden by Admin');
+                                  showFeedback('Post hidden and report resolved.');
+                                  await loadAll();
+                                } catch (err: any) {
+                                  showFeedback(err?.message || 'Failed to resolve report.', true);
+                                }
                               }}
                               className="px-2.5 py-1 rounded-lg bg-[#171613] dark:bg-[#F5EFE3] text-[#F5EFE3] dark:text-[#171613] font-semibold cursor-pointer"
                             >
@@ -1997,9 +2041,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           <button
                             type="button"
                             onClick={async () => {
-                              await api.updateAdminReport(r.id, 'resolved', 'Resolved by Admin');
-                              showFeedback('Report resolved.');
-                              await loadAll();
+                              try {
+                                await api.updateAdminReport(r.id, 'resolved', 'Resolved by Admin');
+                                showFeedback('Report resolved.');
+                                await loadAll();
+                              } catch (err: any) {
+                                showFeedback(err?.message || 'Failed to resolve report.', true);
+                              }
                             }}
                             className="px-2.5 py-1 rounded-lg bg-[#D98BA5] text-[#171613] font-semibold cursor-pointer"
                           >
@@ -2008,9 +2056,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           <button
                             type="button"
                             onClick={async () => {
-                              await api.updateAdminReport(r.id, 'dismissed', 'Dismissed by Admin');
-                              showFeedback('Report dismissed.');
-                              await loadAll();
+                              try {
+                                await api.updateAdminReport(r.id, 'dismissed', 'Dismissed by Admin');
+                                showFeedback('Report dismissed.');
+                                await loadAll();
+                              } catch (err: any) {
+                                showFeedback(err?.message || 'Failed to dismiss report.', true);
+                              }
                             }}
                             className="px-2.5 py-1 rounded-lg border border-[#171613]/15 dark:border-white/15 cursor-pointer"
                           >
@@ -2029,7 +2081,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               Student Appeals Desk
             </h3>
             {appeals.length === 0 ? (
-              <GlassCard tone="cream" padding="lg" className="text-center text-xs text-[#82796F]">
+              <GlassCard tone="cream" padding="lg" className="text-center text-xs text-[#635B52] dark:text-[#A89F95]">
                 No appeals pending.
               </GlassCard>
             ) : (
@@ -2037,9 +2089,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <GlassCard key={a.id} tone="cream" padding="md" className="text-xs space-y-2">
                   <div className="flex justify-between items-center">
                     <span className="font-semibold">{a.studentName} ({a.studentHandle})</span>
-                    <span className="font-mono text-[10px] uppercase text-[#82796F]">{a.status}</span>
+                    <span className="font-mono text-[10px] uppercase text-[#635B52] dark:text-[#A89F95]">{a.status}</span>
                   </div>
-                  <div className="text-[11px] font-mono text-[#C4718E] uppercase">{a.type} Appeal</div>
+                  <div className="text-[11px] font-mono text-[#9E4B68] uppercase">{a.type} Appeal</div>
                   <p className="bg-[#FFFCF7]/75 dark:bg-white/5 p-2.5 rounded-xl border border-[#171613]/10 dark:border-white/10">
                     {a.statement}
                   </p>
@@ -2074,7 +2126,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <h2 className="font-serif font-bold text-lg text-[#171613] dark:text-[#F5EFE3]">
                 Moderator Accounts &amp; Scoped Permissions
               </h2>
-              <p className="text-xs text-[#82796F] dark:text-[#A89F95] mt-0.5">
+              <p className="text-xs text-[#635B52] dark:text-[#A89F95] mt-0.5">
                 Assign separate Moderators with backend-enforced safety permissions. Moderators cannot access Admin settings, payments, advertisements, or credentials.
               </p>
             </div>
@@ -2097,7 +2149,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           </GlassCard>
 
           {moderators.length === 0 ? (
-            <GlassCard tone="cream" padding="lg" className="text-center text-xs text-[#82796F] dark:text-[#A89F95]">
+            <GlassCard tone="cream" padding="lg" className="text-center text-xs text-[#635B52] dark:text-[#A89F95]">
               No separate Moderator accounts assigned yet. Click "Assign Moderator" to promote an existing trusted user or create a Moderator account.
             </GlassCard>
           ) : (
@@ -2115,9 +2167,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-[#171613]/10 dark:border-white/10">
                       <div>
                         <div className="font-semibold text-sm text-[#171613] dark:text-[#F5EFE3]">
-                          {m.name} <span className="font-mono text-xs text-[#C4718E]">{m.handle}</span>
+                          {m.name} <span className="font-mono text-xs text-[#9E4B68]">{m.handle}</span>
                         </div>
-                        <div className="text-[11px] text-[#82796F] dark:text-[#A89F95] font-mono tabular-nums">
+                        <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] font-mono tabular-nums">
                           Handled {m.handledReportsCount} report(s) · {m.actionsCount} logged action(s)
                         </div>
                       </div>
@@ -2155,8 +2207,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             onClick={() => togglePerm(permKey, !enabled)}
                             className={`px-2.5 py-2 rounded-xl border text-[11px] font-medium cursor-pointer transition-colors ${
                               enabled
-                                ? 'bg-[#D98BA5] text-[#171613] border-[#C4718E]/40 font-semibold'
-                                : 'bg-[#FFFCF7]/70 dark:bg-white/5 text-[#82796F] dark:text-[#A89F95] border-[#171613]/10 dark:border-white/10'
+                                ? 'bg-[#D98BA5] text-[#171613] border-[#9E4B68]/40 font-semibold'
+                                : 'bg-[#FFFCF7]/70 dark:bg-white/5 text-[#635B52] dark:text-[#A89F95] border-[#171613]/10 dark:border-white/10'
                             }`}
                           >
                             {label}: {enabled ? 'ON' : 'OFF'}
@@ -2211,7 +2263,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <h2 className="font-serif font-bold text-lg text-[#171613] dark:text-[#F5EFE3]">
                   Platform Analytics &amp; Verified Telemetry
                 </h2>
-                <p className="text-xs text-[#82796F] dark:text-[#A89F95] tabular-nums">
+                <p className="text-xs text-[#635B52] dark:text-[#A89F95] tabular-nums">
                   100% real SQLite calculations · Generated {new Date(analytics.generatedAt).toLocaleString()}
                 </p>
               </div>
@@ -2224,7 +2276,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     className={`px-3 py-1.5 rounded-xl text-xs font-mono uppercase cursor-pointer border ${
                       analyticsRange === rng
                         ? 'bg-[#171613] dark:bg-[#F5EFE3] text-[#F5EFE3] dark:text-[#171613] border-transparent'
-                        : 'bg-[#FFFCF7]/75 dark:bg-white/5 text-[#82796F] border-[#171613]/10 dark:border-white/10'
+                        : 'bg-[#FFFCF7]/75 dark:bg-white/5 text-[#635B52] dark:text-[#A89F95] border-[#171613]/10 dark:border-white/10'
                     }`}
                   >
                     {rng}
@@ -2233,7 +2285,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <GlassButton
                   variant="pink"
                   size="sm"
-                  onClick={() => api.adminDownloadAnalyticsExport(analyticsRange, 'csv')}
+                  onClick={async () => {
+                    try {
+                      await api.adminDownloadAnalyticsExport(analyticsRange, 'csv');
+                    } catch (err: any) {
+                      showFeedback(err?.message || 'Failed to export analytics CSV.', true);
+                    }
+                  }}
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Export CSV</span>
@@ -2241,7 +2299,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <GlassButton
                   variant="glass"
                   size="sm"
-                  onClick={() => api.adminDownloadAnalyticsExport(analyticsRange, 'json')}
+                  onClick={async () => {
+                    try {
+                      await api.adminDownloadAnalyticsExport(analyticsRange, 'json');
+                    } catch (err: any) {
+                      showFeedback(err?.message || 'Failed to export analytics JSON.', true);
+                    }
+                  }}
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>Export JSON</span>
@@ -2252,39 +2316,39 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             {/* Users, Registrations & Retention KPIs */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
               <GlassCard tone="cream" padding="md">
-                <div className="text-[#82796F] dark:text-[#A89F95]">Users (Total / Active)</div>
+                <div className="text-[#635B52] dark:text-[#A89F95]">Users (Total / Active)</div>
                 <div className="text-2xl font-serif font-bold text-[#171613] dark:text-[#F5EFE3] mt-1 tabular-nums">
                   {analytics.users.totalUsers} / {analytics.users.activeUsers}
                 </div>
-                <div className="text-[11px] font-mono text-[#C4718E] mt-0.5 tabular-nums">
+                <div className="text-[11px] font-mono text-[#9E4B68] mt-0.5 tabular-nums">
                   Online Now: {analytics.users.onlineNow}
                 </div>
               </GlassCard>
               <GlassCard tone="cream" padding="md">
-                <div className="text-[#82796F] dark:text-[#A89F95]">Registrations (24h / 7d / 30d)</div>
+                <div className="text-[#635B52] dark:text-[#A89F95]">Registrations (24h / 7d / 30d)</div>
                 <div className="text-xl font-serif font-bold text-[#171613] dark:text-[#F5EFE3] mt-1 tabular-nums">
                   {analytics.users.registrations.daily} / {analytics.users.registrations.weekly} /{' '}
                   {analytics.users.registrations.monthly}
                 </div>
-                <div className="text-[11px] font-mono text-[#82796F] mt-0.5 tabular-nums">
+                <div className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] mt-0.5 tabular-nums">
                   DAU {analytics.users.dau} · WAU {analytics.users.wau} · MAU {analytics.users.mau}
                 </div>
               </GlassCard>
               <GlassCard tone="cream" padding="md">
-                <div className="text-[#82796F] dark:text-[#A89F95]">Content &amp; Messages</div>
+                <div className="text-[#635B52] dark:text-[#A89F95]">Content &amp; Messages</div>
                 <div className="text-xl font-serif font-bold text-[#171613] dark:text-[#F5EFE3] mt-1 tabular-nums">
                   {analytics.engagement.totalPosts} posts · {analytics.engagement.totalMessages} msgs
                 </div>
-                <div className="text-[11px] font-mono text-[#82796F] mt-0.5 tabular-nums">
+                <div className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] mt-0.5 tabular-nums">
                   {analytics.engagement.totalComments} comments · {analytics.engagement.totalReplies} replies
                 </div>
               </GlassCard>
               <GlassCard tone="cream" padding="md">
-                <div className="text-[#82796F] dark:text-[#A89F95]">7-Day Retention &amp; Views</div>
+                <div className="text-[#635B52] dark:text-[#A89F95]">7-Day Retention &amp; Views</div>
                 <div className="text-2xl font-serif font-bold text-[#171613] dark:text-[#F5EFE3] mt-1 tabular-nums">
                   {analytics.users.retention7dRate}%
                 </div>
-                <div className="text-[11px] font-mono text-[#82796F] mt-0.5 tabular-nums">
+                <div className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] mt-0.5 tabular-nums">
                   {analytics.engagement.totalViews.toLocaleString()} views · {analytics.engagement.totalLikes.toLocaleString()} likes
                 </div>
               </GlassCard>
@@ -2298,12 +2362,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </h3>
                 <div className="flex items-center gap-4 text-[11px] font-mono">
                   <span className="flex items-center gap-1.5"><span className="w-3 h-1 bg-[#171613] dark:bg-[#F5EFE3]" />Posts</span>
-                  <span className="flex items-center gap-1.5"><span className="w-3 h-1 bg-[#C4718E]" />Messages</span>
-                  <span className="flex items-center gap-1.5"><span className="w-3 h-1 bg-[#82796F]" />Registrations</span>
+                  <span className="flex items-center gap-1.5"><span className="w-3 h-1 bg-[#9E4B68]" />Messages</span>
+                  <span className="flex items-center gap-1.5"><span className="w-3 h-1 bg-[#635B52]" />Registrations</span>
                 </div>
               </div>
               {series.length === 0 ? (
-                <div className="py-10 text-center text-xs text-[#82796F]">No timestamped activity inside this window yet.</div>
+                <div className="py-10 text-center text-xs text-[#635B52] dark:text-[#A89F95]">No timestamped activity inside this window yet.</div>
               ) : (
                 <div className="w-full overflow-x-auto text-[#171613] dark:text-[#F5EFE3]">
                   <svg viewBox={`0 0 ${w} ${h + 24}`} className="w-full h-48 min-w-[440px]">
@@ -2314,14 +2378,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     {series.length > 1 && (
                       <>
                         <polyline fill="none" stroke="currentColor" strokeWidth="2.2" points={makeLine((d) => d.posts)} />
-                        <polyline fill="none" stroke="#C4718E" strokeWidth="2.2" points={makeLine((d) => d.messages)} />
-                        <polyline fill="none" stroke="#82796F" strokeWidth="1.8" strokeDasharray="4 3" points={makeLine((d) => d.registrations)} />
+                        <polyline fill="none" stroke="#9E4B68" strokeWidth="2.2" points={makeLine((d) => d.messages)} />
+                        <polyline fill="none" stroke="#635B52" strokeWidth="1.8" strokeDasharray="4 3" points={makeLine((d) => d.registrations)} />
                       </>
                     )}
                     {series.map((d, i) => (
                       <g key={d.day}>
                         <circle cx={xFor(i)} cy={yFor(d.posts)} r="3.2" fill="currentColor" />
-                        <circle cx={xFor(i)} cy={yFor(d.messages)} r="3.2" fill="#C4718E" />
+                        <circle cx={xFor(i)} cy={yFor(d.messages)} r="3.2" fill="#9E4B68" />
                         {(i === 0 || i === series.length - 1 || i % Math.max(1, Math.floor(series.length / 6)) === 0) && (
                           <text x={xFor(i)} y={h + 15} textAnchor="middle" fontSize="10" fill="var(--sb-muted)" fontFamily="ui-monospace, monospace">
                             {d.day.slice(5)}
@@ -2342,7 +2406,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </div>
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#82796F] uppercase">
+                    <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase">
                       <th className="p-3">Campus Zone</th>
                       <th className="p-3 text-right">Posts</th>
                       <th className="p-3 text-right">Views</th>
@@ -2367,31 +2431,31 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   Safety, Ads, Payments &amp; DB Health
                 </h3>
                 <div className="flex justify-between">
-                  <span className="text-[#82796F]">Reports (Pending / Resolved / Escalated)</span>
+                  <span className="text-[#635B52] dark:text-[#A89F95]">Reports (Pending / Resolved / Escalated)</span>
                   <span className="font-mono font-semibold">
                     {analytics.moderation.reportsPending} / {analytics.moderation.reportsResolved} / {analytics.moderation.reportsEscalated}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#82796F]">Blocked / Restricted Accounts &amp; Peer Blocks</span>
+                  <span className="text-[#635B52] dark:text-[#A89F95]">Blocked / Restricted Accounts &amp; Peer Blocks</span>
                   <span className="font-mono font-semibold">
                     {analytics.moderation.blockedAccountsCount} · {analytics.moderation.userBlocksCount} peer blocks
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#82796F]">Advertisements (Active / Impressions / Clicks)</span>
+                  <span className="text-[#635B52] dark:text-[#A89F95]">Advertisements (Active / Impressions / Clicks)</span>
                   <span className="font-mono font-semibold">
                     {analytics.advertisements.activeCampaigns} / {analytics.advertisements.totalImpressions} / {analytics.advertisements.totalClicks} ({analytics.advertisements.ctrPercent}% CTR)
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#82796F]">Payment Records (Confirmed / Pending)</span>
+                  <span className="text-[#635B52] dark:text-[#A89F95]">Payment Records (Confirmed / Pending)</span>
                   <span className="font-mono font-semibold">
                     {formatNaira(analytics.payments.confirmedVolumeNaira)} / {formatNaira(analytics.payments.pendingVolumeNaira)}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#82796F]">DB Size · Media Disk · Latency</span>
+                  <span className="text-[#635B52] dark:text-[#A89F95]">DB Size · Media Disk · Latency</span>
                   <span className="font-mono font-semibold">
                     {formatBytes(analytics.system.databaseBytes)} · {formatBytes(analytics.system.mediaBytes)} · {analytics.system.dbLatencyMs}ms
                   </span>
@@ -2406,7 +2470,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#82796F] uppercase">
+                  <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase">
                     <th className="p-3">Author &amp; Post</th>
                     <th className="p-3">Area</th>
                     <th className="p-3 text-right">Views</th>
@@ -2419,12 +2483,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   {analytics.topPosts.map((tp) => (
                     <tr key={tp.id}>
                       <td className="p-3 max-w-md">
-                        <div className="font-mono text-[11px] text-[#82796F]">
+                        <div className="font-mono text-[11px] text-[#635B52] dark:text-[#A89F95]">
                           {tp.authorHandle} {tp.isAdminPost && '· Official Admin'}
                         </div>
                         <div className="truncate font-medium text-[#171613] dark:text-[#F5EFE3]">{tp.content}</div>
                       </td>
-                      <td className="p-3 capitalize text-[#82796F]">{tp.areaKey.replace(/_/g, ' ')}</td>
+                      <td className="p-3 capitalize text-[#635B52] dark:text-[#A89F95]">{tp.areaKey.replace(/_/g, ' ')}</td>
                       <td className="p-3 text-right font-mono font-semibold">{tp.views}</td>
                       <td className="p-3 text-right font-mono">{tp.likes}</td>
                       <td className="p-3 text-right font-mono">{tp.comments}</td>
@@ -2443,7 +2507,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </div>
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#82796F] uppercase">
+                    <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase">
                       <th className="p-3">Community</th>
                       <th className="p-3 text-right">Members</th>
                       <th className="p-3 text-right">Posts</th>
@@ -2453,7 +2517,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     {analytics.popularCommunities.map((c) => (
                       <tr key={c.id}>
                         <td className="p-3 font-medium">
-                          {c.name} <span className="font-mono text-[#82796F]">({c.acronym})</span>
+                          {c.name} <span className="font-mono text-[#635B52] dark:text-[#A89F95]">({c.acronym})</span>
                         </td>
                         <td className="p-3 text-right font-mono">{c.memberCount}</td>
                         <td className="p-3 text-right font-mono">{c.postsCount}</td>
@@ -2469,7 +2533,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </div>
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#82796F] uppercase">
+                    <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase">
                       <th className="p-3">Group</th>
                       <th className="p-3 text-right">Participants</th>
                       <th className="p-3 text-right">Messages</th>
@@ -2501,7 +2565,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <h2 className="font-serif font-bold text-lg text-[#171613] dark:text-[#F5EFE3]">
                 Campus Advertisements &amp; Sponsored Campaigns
               </h2>
-              <p className="text-xs text-[#82796F] dark:text-[#A89F95] tabular-nums">
+              <p className="text-xs text-[#635B52] dark:text-[#A89F95] tabular-nums">
                 {advertisements.length} campaign(s) · Total impressions:{' '}
                 {advertisements.reduce((acc, a) => acc + a.impressionsCount, 0).toLocaleString()} · Total clicks:{' '}
                 {advertisements.reduce((acc, a) => acc + a.clicksCount, 0).toLocaleString()}
@@ -2536,28 +2600,28 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3]">{ad.title}</div>
-                    <div className="text-[11px] font-mono text-[#82796F] dark:text-[#A89F95]">
+                    <div className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95]">
                       {ad.sponsorName} · {ad.placement} · Area: {ad.targetArea}
                     </div>
                   </div>
-                  <span className="font-mono text-[11px] uppercase text-[#C4718E] font-semibold">{ad.status}</span>
+                  <span className="font-mono text-[11px] uppercase text-[#9E4B68] font-semibold">{ad.status}</span>
                 </div>
                 <p className="text-[#171613]/85 dark:text-[#F5EFE3]/85">{ad.body}</p>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-[#171613]/10 dark:border-white/10 font-mono tabular-nums text-[11px]">
                   <div>
-                    <span className="text-[#82796F] block">Impressions</span>
+                    <span className="text-[#635B52] dark:text-[#A89F95] block">Impressions</span>
                     <strong>{ad.impressionsCount.toLocaleString()}</strong>
                   </div>
                   <div>
-                    <span className="text-[#82796F] block">Clicks</span>
+                    <span className="text-[#635B52] dark:text-[#A89F95] block">Clicks</span>
                     <strong>{ad.clicksCount.toLocaleString()}</strong>
                   </div>
                   <div>
-                    <span className="text-[#82796F] block">CTR</span>
+                    <span className="text-[#635B52] dark:text-[#A89F95] block">CTR</span>
                     <strong>{ad.ctrPercent}%</strong>
                   </div>
                   <div>
-                    <span className="text-[#82796F] block">Budget</span>
+                    <span className="text-[#635B52] dark:text-[#A89F95] block">Budget</span>
                     <strong>{formatNaira(ad.budgetNaira)}</strong>
                   </div>
                 </div>
@@ -2565,10 +2629,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   <button
                     type="button"
                     onClick={async () => {
-                      const nextStatus = ad.status === 'active' ? 'paused' : 'active';
-                      await api.adminUpdateAdvertisement(ad.id, { status: nextStatus });
-                      showFeedback(`Campaign status set to ${nextStatus}.`);
-                      await loadAll();
+                      try {
+                        const nextStatus = ad.status === 'active' ? 'paused' : 'active';
+                        await api.adminUpdateAdvertisement(ad.id, { status: nextStatus });
+                        showFeedback(`Campaign status set to ${nextStatus}.`);
+                        await loadAll();
+                      } catch (err: any) {
+                        showFeedback(err?.message || 'Failed to update campaign status.', true);
+                      }
                     }}
                     className="px-2.5 py-1 rounded-lg bg-[#D98BA5] text-[#171613] font-semibold cursor-pointer"
                   >
@@ -2597,9 +2665,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   <button
                     type="button"
                     onClick={async () => {
-                      await api.adminDeleteAdvertisement(ad.id);
-                      showFeedback('Campaign deleted.');
-                      await loadAll();
+                      try {
+                        await api.adminDeleteAdvertisement(ad.id);
+                        showFeedback('Campaign deleted.');
+                        await loadAll();
+                      } catch (err: any) {
+                        showFeedback(err?.message || 'Failed to delete campaign.', true);
+                      }
                     }}
                     className="px-2.5 py-1 rounded-lg bg-[#171613] dark:bg-[#23211C] text-[#F5EFE3] cursor-pointer"
                   >
@@ -2619,21 +2691,21 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         <div className="space-y-4">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
             <GlassCard tone="cream" padding="md">
-              <div className="text-[#82796F]">Total Records</div>
+              <div className="text-[#635B52] dark:text-[#A89F95]">Total Records</div>
               <div className="text-2xl font-serif font-bold mt-1 tabular-nums">{paymentData.summary.totalRecords}</div>
             </GlassCard>
             <GlassCard tone="cream" padding="md">
-              <div className="text-[#82796F]">Confirmed Volume</div>
+              <div className="text-[#635B52] dark:text-[#A89F95]">Confirmed Volume</div>
               <div className="text-2xl font-serif font-bold mt-1 tabular-nums">{formatNaira(paymentData.summary.confirmedNaira)}</div>
             </GlassCard>
             <GlassCard tone="cream" padding="md">
-              <div className="text-[#82796F]">Pending Verification</div>
-              <div className="text-2xl font-serif font-bold mt-1 tabular-nums text-[#C4718E]">
+              <div className="text-[#635B52] dark:text-[#A89F95]">Pending Verification</div>
+              <div className="text-2xl font-serif font-bold mt-1 tabular-nums text-[#9E4B68]">
                 {formatNaira(paymentData.summary.pendingNaira)}
               </div>
             </GlassCard>
             <GlassCard tone="cream" padding="md">
-              <div className="text-[#82796F]">Retained Archives</div>
+              <div className="text-[#635B52] dark:text-[#A89F95]">Retained Archives</div>
               <div className="text-2xl font-serif font-bold mt-1 tabular-nums">{paymentData.summary.retainedCount}</div>
             </GlassCard>
           </div>
@@ -2641,7 +2713,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           <GlassCard tone="cream" padding="sm" className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2 flex-1">
               <div className="relative flex-1 min-w-[180px]">
-                <Search className="w-3.5 h-3.5 text-[#82796F] absolute left-3 top-2.5" />
+                <Search className="w-3.5 h-3.5 text-[#635B52] dark:text-[#A89F95] absolute left-3 top-2.5" />
                 <input
                   type="text"
                   value={paymentSearch}
@@ -2671,7 +2743,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           <GlassCard tone="cream" padding="none" className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#82796F] uppercase">
+                <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase">
                   <th className="p-3">Reference &amp; Account</th>
                   <th className="p-3">Purpose &amp; Channel</th>
                   <th className="p-3 text-right">Amount</th>
@@ -2682,7 +2754,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <tbody className="divide-y divide-[#171613]/8 dark:divide-white/8 tabular-nums">
                 {paymentData.records.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="p-6 text-center text-[#82796F]">
+                    <td colSpan={5} className="p-6 text-center text-[#635B52] dark:text-[#A89F95]">
                       No payment records recorded yet. Core student social &amp; chat features are 100% free.
                     </td>
                   </tr>
@@ -2691,9 +2763,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <tr key={pr.id}>
                       <td className="p-3">
                         <div className="font-mono font-semibold">{pr.reference}</div>
-                        <div className="text-[11px] text-[#82796F]">{pr.payerAccountName || pr.userHandle}</div>
+                        <div className="text-[11px] text-[#635B52] dark:text-[#A89F95]">{pr.payerAccountName || pr.userHandle}</div>
                       </td>
-                      <td className="p-3 text-[#82796F]">
+                      <td className="p-3 text-[#635B52] dark:text-[#A89F95]">
                         {pr.purpose} · {pr.channel}
                       </td>
                       <td className="p-3 text-right font-mono font-semibold">{formatNaira(pr.amountNaira)}</td>
@@ -2703,9 +2775,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           <button
                             type="button"
                             onClick={async () => {
-                              await api.adminUpdatePaymentRecordStatus(pr.id, 'confirmed', 'Confirmed by Admin');
-                              showFeedback(`Confirmed ${pr.reference}.`);
-                              await loadAll();
+                              try {
+                                await api.adminUpdatePaymentRecordStatus(pr.id, 'confirmed', 'Confirmed by Admin');
+                                showFeedback(`Confirmed ${pr.reference}.`);
+                                await loadAll();
+                              } catch (err: any) {
+                                showFeedback(err?.message || 'Failed to confirm payment.', true);
+                              }
                             }}
                             className="px-2.5 py-1 rounded-lg bg-[#D98BA5] text-[#171613] font-semibold cursor-pointer"
                           >
@@ -2716,9 +2792,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           <button
                             type="button"
                             onClick={async () => {
-                              await api.adminUpdatePaymentRecordStatus(pr.id, 'reversed', 'Reversed by Admin');
-                              showFeedback(`Marked ${pr.reference} reversed.`);
-                              await loadAll();
+                              try {
+                                await api.adminUpdatePaymentRecordStatus(pr.id, 'reversed', 'Reversed by Admin');
+                                showFeedback(`Marked ${pr.reference} reversed.`);
+                                await loadAll();
+                              } catch (err: any) {
+                                showFeedback(err?.message || 'Failed to reverse payment.', true);
+                              }
                             }}
                             className="px-2.5 py-1 rounded-lg border border-[#171613]/15 dark:border-white/15 cursor-pointer"
                           >
@@ -2747,7 +2827,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   <h3 className="font-serif font-bold text-lg text-[#171613] dark:text-[#F5EFE3]">
                     Strict {storage.quotaGb} GB Application Storage Budget ({storage.usagePercent}% used)
                   </h3>
-                  <p className="text-xs text-[#82796F] tabular-nums">
+                  <p className="text-xs text-[#635B52] dark:text-[#A89F95] tabular-nums">
                     Used {formatBytes(storage.totalUsedBytes)} · Available {formatBytes(storage.availableBytes)}
                   </p>
                 </div>
@@ -2759,23 +2839,23 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs tabular-nums">
                 <div className="p-3 rounded-xl bg-[#FFFCF7]/80 dark:bg-white/5 border border-[#171613]/10 dark:border-white/10">
-                  <div className="text-[#82796F]">Database Core</div>
+                  <div className="text-[#635B52] dark:text-[#A89F95]">Database Core</div>
                   <div className="font-mono font-bold mt-1">{formatBytes(storage.breakdown.databaseBytes)}</div>
                 </div>
                 <div className="p-3 rounded-xl bg-[#FFFCF7]/80 dark:bg-white/5 border border-[#171613]/10 dark:border-white/10">
-                  <div className="text-[#82796F]">WAL Journal</div>
+                  <div className="text-[#635B52] dark:text-[#A89F95]">WAL Journal</div>
                   <div className="font-mono font-bold mt-1">{formatBytes(storage.breakdown.walBytes)}</div>
                 </div>
                 <div className="p-3 rounded-xl bg-[#FFFCF7]/80 dark:bg-white/5 border border-[#171613]/10 dark:border-white/10">
-                  <div className="text-[#82796F]">Images Media</div>
+                  <div className="text-[#635B52] dark:text-[#A89F95]">Images Media</div>
                   <div className="font-mono font-bold mt-1">{formatBytes(storage.breakdown.imagesBytes ?? storage.breakdown.uploadsDiskBytes)}</div>
                 </div>
                 <div className="p-3 rounded-xl bg-[#FFFCF7]/80 dark:bg-white/5 border border-[#171613]/10 dark:border-white/10">
-                  <div className="text-[#82796F]">Encrypted Backups</div>
+                  <div className="text-[#635B52] dark:text-[#A89F95]">Encrypted Backups</div>
                   <div className="font-mono font-bold mt-1">{formatBytes(storage.breakdown.backupsBytes)}</div>
                 </div>
                 <div className="p-3 rounded-xl bg-[#F6E2E6] dark:bg-[#4A2532]/70 border border-[#D98BA5]/50">
-                  <div className="text-[#C4718E] font-medium">Verified Orphans</div>
+                  <div className="text-[#9E4B68] font-medium">Verified Orphans</div>
                   <div className="font-mono font-bold mt-1">
                     {storage.orphans.count} ({formatBytes(storage.orphans.totalBytes)})
                   </div>
@@ -2787,10 +2867,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   variant="black"
                   size="sm"
                   onClick={async () => {
-                    const res = await api.trigger72HourPurge();
-                    setPurgeSummary(res);
-                    showFeedback(`Purged ${res.messagesPurged ?? 0} messages & ${res.postsPurged ?? 0} posts.`);
-                    await loadAll();
+                    try {
+                      const res = await api.trigger72HourPurge();
+                      setPurgeSummary(res);
+                      showFeedback(`Purged ${res.messagesPurged ?? 0} messages & ${res.postsPurged ?? 0} posts.`);
+                      await loadAll();
+                    } catch (err: any) {
+                      showFeedback(err?.message || '72h purge failed.', true);
+                    }
                   }}
                 >
                   Run 72h Purge ({storage.expiredContent.pendingExpiredMessages + storage.expiredContent.pendingExpiredPosts} due)
@@ -2802,9 +2886,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   variant="glass"
                   size="sm"
                   onClick={async () => {
-                    const res = await api.adminClearExpiredCaches();
-                    showFeedback(`Cleared ${res.clearedCacheEntries} cache entries & ${res.expiredSessionsRemoved} stale sessions.`);
-                    await loadAll();
+                    try {
+                      const res = await api.adminClearExpiredCaches();
+                      showFeedback(`Cleared ${res.clearedCacheEntries} cache entries & ${res.expiredSessionsRemoved} stale sessions.`);
+                      await loadAll();
+                    } catch (err: any) {
+                      showFeedback(err?.message || 'Failed to clear caches.', true);
+                    }
                   }}
                 >
                   Clear Caches &amp; Sessions
@@ -2822,15 +2910,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="font-serif font-bold text-base">Encrypted Backups &amp; Restoration</h3>
-                <p className="text-xs text-[#82796F]">AES-256-GCM snapshots with SHA-256 account tombstones</p>
+                <p className="text-xs text-[#635B52] dark:text-[#A89F95]">AES-256-GCM snapshots with SHA-256 account tombstones</p>
               </div>
               <GlassButton
                 variant="pink"
                 size="sm"
                 onClick={async () => {
-                  const snap = await api.createBackup();
-                  showFeedback(`Created snapshot ${snap.filename} (${snap.sizeFormatted}).`);
-                  await loadAll();
+                  try {
+                    const snap = await api.createBackup();
+                    showFeedback(`Created snapshot ${snap.filename} (${snap.sizeFormatted}).`);
+                    await loadAll();
+                  } catch (err: any) {
+                    showFeedback(err?.message || 'Failed to create backup snapshot.', true);
+                  }
                 }}
               >
                 Create Snapshot
@@ -2841,7 +2933,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <div key={b.id} className="p-3 rounded-xl border border-[#171613]/10 dark:border-white/10 bg-[#FFFCF7]/75 dark:bg-white/5 flex items-center justify-between gap-2">
                   <div>
                     <div className="font-mono font-semibold">{b.filename}</div>
-                    <div className="text-[11px] text-[#82796F] font-mono tabular-nums">
+                    <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] font-mono tabular-nums">
                       {b.sizeFormatted} · SHA256: {b.checksum.slice(0, 14)}...
                     </div>
                   </div>
@@ -2917,7 +3009,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   <div className="flex items-center justify-between">
                     <div>
                       <div className="font-semibold">Global Maintenance Mode</div>
-                      <div className="text-[11px] text-[#82796F]">Keeps Admin access open while pausing regular traffic.</div>
+                      <div className="text-[11px] text-[#635B52] dark:text-[#A89F95]">Keeps Admin access open while pausing regular traffic.</div>
                     </div>
                     <input
                       type="checkbox"
@@ -2976,17 +3068,21 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="font-serif font-bold text-sm">{f.name}</span>
-                        <span className="font-mono text-[10px] text-[#82796F]">{f.key}</span>
+                        <span className="font-mono text-[10px] text-[#635B52] dark:text-[#A89F95]">{f.key}</span>
                       </div>
-                      <p className="text-[#82796F] mt-1">{f.description}</p>
+                      <p className="text-[#635B52] dark:text-[#A89F95] mt-1">{f.description}</p>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-[#171613]/10 dark:border-white/10">
                       <button
                         type="button"
                         onClick={async () => {
-                          await api.adminUpdateFeature(f.key, { enabled: !f.enabled });
-                          await loadAll();
-                          await syncPublicConfig();
+                          try {
+                            await api.adminUpdateFeature(f.key, { enabled: !f.enabled });
+                            await loadAll();
+                            await syncPublicConfig();
+                          } catch (err: any) {
+                            showFeedback(err?.message || 'Failed to toggle feature.', true);
+                          }
                         }}
                         className={`py-1.5 px-2 rounded-xl font-medium border cursor-pointer ${
                           f.enabled ? 'bg-[#D98BA5] text-[#171613] font-semibold' : 'bg-[#171613] text-[#F5EFE3]'
@@ -2997,9 +3093,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <button
                         type="button"
                         onClick={async () => {
-                          await api.adminUpdateFeature(f.key, { visibleInNav: !f.visibleInNav });
-                          await loadAll();
-                          await syncPublicConfig();
+                          try {
+                            await api.adminUpdateFeature(f.key, { visibleInNav: !f.visibleInNav });
+                            await loadAll();
+                            await syncPublicConfig();
+                          } catch (err: any) {
+                            showFeedback(err?.message || 'Failed to update nav visibility.', true);
+                          }
                         }}
                         className="py-1.5 px-2 rounded-xl border border-[#171613]/15 dark:border-white/15 cursor-pointer"
                       >
@@ -3008,9 +3108,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <button
                         type="button"
                         onClick={async () => {
-                          await api.adminUpdateFeature(f.key, { maintenanceMode: !f.maintenanceMode });
-                          await loadAll();
-                          await syncPublicConfig();
+                          try {
+                            await api.adminUpdateFeature(f.key, { maintenanceMode: !f.maintenanceMode });
+                            await loadAll();
+                            await syncPublicConfig();
+                          } catch (err: any) {
+                            showFeedback(err?.message || 'Failed to toggle maintenance mode.', true);
+                          }
                         }}
                         className="py-1.5 px-2 rounded-xl border border-[#171613]/15 dark:border-white/15 cursor-pointer"
                       >
@@ -3030,10 +3134,21 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             variant="black"
                             size="sm"
                             onClick={async () => {
-                              const parsed = JSON.parse(editingLimitsJson);
-                              await api.adminUpdateFeature(f.key, { limits: parsed });
-                              setEditingLimitsKey(null);
-                              await loadAll();
+                              let parsed: Record<string, any>;
+                              try {
+                                parsed = JSON.parse(editingLimitsJson);
+                              } catch {
+                                showFeedback('Invalid JSON format in limits configuration.', true);
+                                return;
+                              }
+                              try {
+                                await api.adminUpdateFeature(f.key, { limits: parsed });
+                                setEditingLimitsKey(null);
+                                showFeedback(`Saved limits for ${f.key}.`);
+                                await loadAll();
+                              } catch (err: any) {
+                                showFeedback(err?.message || 'Failed to update feature limits.', true);
+                              }
                             }}
                           >
                             Save Limits
@@ -3044,7 +3159,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         </div>
                       </div>
                     ) : (
-                      <div className="flex items-center justify-between text-[11px] text-[#82796F]">
+                      <div className="flex items-center justify-between text-[11px] text-[#635B52] dark:text-[#A89F95]">
                         <span className="font-mono truncate">Limits: {JSON.stringify(f.limits)}</span>
                         <button
                           type="button"
@@ -3052,7 +3167,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             setEditingLimitsKey(f.key);
                             setEditingLimitsJson(JSON.stringify(f.limits || {}, null, 2));
                           }}
-                          className="text-[#C4718E] font-semibold ml-2 cursor-pointer"
+                          className="text-[#9E4B68] font-semibold ml-2 cursor-pointer"
                         >
                           Configure
                         </button>
@@ -3070,7 +3185,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <GlassCard tone="cream" padding="lg" className="space-y-3">
                   <div className="flex items-center justify-between">
                     <h3 className="font-serif font-bold text-base flex items-center gap-2">
-                      <KeyRound className="w-4 h-4 text-[#C4718E]" />
+                      <KeyRound className="w-4 h-4 text-[#9E4B68]" />
                       <span>Admin TOTP MFA</span>
                     </h3>
                     <span className="font-mono text-[11px] uppercase">{security?.mfaEnabled ? 'Enabled' : 'Disabled'}</span>
@@ -3081,9 +3196,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         variant="pink"
                         size="sm"
                         onClick={async () => {
-                          const res = await api.adminSetupMfa();
-                          setMfaSetupData(res);
-                          if (res.sampleCurrentCode) setMfaVerifyCode(res.sampleCurrentCode);
+                          try {
+                            const res = await api.adminSetupMfa();
+                            setMfaSetupData(res);
+                            if (res.sampleCurrentCode) setMfaVerifyCode(res.sampleCurrentCode);
+                          } catch (err: any) {
+                            showFeedback(err?.message || 'Failed to generate TOTP secret.', true);
+                          }
                         }}
                       >
                         Generate TOTP Secret
@@ -3104,11 +3223,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             variant="pink"
                             size="sm"
                             onClick={async () => {
-                              await api.adminVerifyMfa(mfaVerifyCode);
-                              setMfaSetupData(null);
-                              setMfaVerifyCode('');
-                              showFeedback('Admin MFA verified and activated.');
-                              await loadAll();
+                              try {
+                                await api.adminVerifyMfa(mfaVerifyCode);
+                                setMfaSetupData(null);
+                                setMfaVerifyCode('');
+                                showFeedback('Admin MFA verified and activated.');
+                                await loadAll();
+                              } catch (err: any) {
+                                showFeedback(err?.message || 'MFA verification failed.', true);
+                              }
                             }}
                           >
                             Verify &amp; Enable
@@ -3129,10 +3252,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         variant="black"
                         size="sm"
                         onClick={async () => {
-                          await api.adminDisableMfa(mfaDisablePassword);
-                          setMfaDisablePassword('');
-                          showFeedback('Admin MFA disabled.');
-                          await loadAll();
+                          try {
+                            await api.adminDisableMfa(mfaDisablePassword);
+                            setMfaDisablePassword('');
+                            showFeedback('Admin MFA disabled.');
+                            await loadAll();
+                          } catch (err: any) {
+                            showFeedback(err?.message || 'Failed to disable Admin MFA.', true);
+                          }
                         }}
                       >
                         Disable
@@ -3144,25 +3271,25 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <GlassCard tone="cream" padding="lg" className="space-y-2.5 tabular-nums">
                   <h3 className="font-serif font-bold text-base">Sessions, Rate Limiting &amp; Runtime</h3>
                   <div className="flex justify-between">
-                    <span className="text-[#82796F]">Active Sessions / Multi-Device Users</span>
+                    <span className="text-[#635B52] dark:text-[#A89F95]">Active Sessions / Multi-Device Users</span>
                     <strong className="font-mono">
                       {security?.activeSessionsCount ?? 0} ({security?.usersWithMultipleDevices ?? 0} multi-device)
                     </strong>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-[#82796F]">Failed Logins / Suspicious / Auth Errors (24h)</span>
-                    <strong className="font-mono text-[#C4718E]">
+                    <span className="text-[#635B52] dark:text-[#A89F95]">Failed Logins / Suspicious / Auth Errors (24h)</span>
+                    <strong className="font-mono text-[#9E4B68]">
                       {security?.failedLoginAttempts24h ?? 0} / {security?.suspiciousEvents24h ?? 0} / {security?.authErrors24h ?? 0}
                     </strong>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-[#82796F]">Session Policy</span>
+                    <span className="text-[#635B52] dark:text-[#A89F95]">Session Policy</span>
                     <strong className="font-mono text-[11px]">
                       {security?.accessTtlMinutes ?? 15}m · {security?.sessionTtlDays ?? 30}d · {security?.sessionMaxLifetimeDays ?? 90}d · {security?.maxActiveDevices ?? 5} dev
                     </strong>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-[#82796F]">Memory (RSS / Heap)</span>
+                    <span className="text-[#635B52] dark:text-[#A89F95]">Memory (RSS / Heap)</span>
                     <strong className="font-mono">
                       {stats?.system.memoryRssMb ?? 0} / {stats?.system.heapUsedMb ?? 0} MB
                     </strong>
@@ -3189,7 +3316,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <div className="p-4 border-b border-[#171613]/10 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="font-serif font-bold text-base">Active Multi-Device Sessions ({adminSessions.length})</div>
-                    <div className="text-[11px] text-[#82796F]">
+                    <div className="text-[11px] text-[#635B52] dark:text-[#A89F95]">
                       Monitor signed-in user devices and remotely sign out compromised or stale sessions.
                     </div>
                   </div>
@@ -3197,9 +3324,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     variant="glass"
                     size="sm"
                     onClick={async () => {
-                      const list = await api.adminGetSecuritySessions();
-                      setAdminSessions(list);
-                      showFeedback('Session list refreshed.');
+                      try {
+                        const list = await api.adminGetSecuritySessions();
+                        setAdminSessions(list);
+                        showFeedback('Session list refreshed.');
+                      } catch (err: any) {
+                        showFeedback(err?.message || 'Failed to refresh session list.', true);
+                      }
                     }}
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
@@ -3208,7 +3339,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </div>
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#82796F] uppercase">
+                    <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase">
                       <th className="p-3">Account</th>
                       <th className="p-3">Device</th>
                       <th className="p-3">IP &amp; Activity</th>
@@ -3222,16 +3353,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           <div className="font-mono font-semibold text-[#171613] dark:text-[#F5EFE3]">
                             {s.handle || s.userId}
                           </div>
-                          <div className="text-[11px] text-[#82796F] uppercase font-mono">{s.role || 'student'}</div>
+                          <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] uppercase font-mono">{s.role || 'student'}</div>
                         </td>
                         <td className="p-3">
                           <div className="flex items-center gap-1.5">
                             {s.deviceType === 'phone' ? (
-                              <Smartphone className="w-3.5 h-3.5 text-[#C4718E]" />
+                              <Smartphone className="w-3.5 h-3.5 text-[#9E4B68]" />
                             ) : s.deviceType === 'tablet' ? (
-                              <Tablet className="w-3.5 h-3.5 text-[#C4718E]" />
+                              <Tablet className="w-3.5 h-3.5 text-[#9E4B68]" />
                             ) : (
-                              <Laptop className="w-3.5 h-3.5 text-[#C4718E]" />
+                              <Laptop className="w-3.5 h-3.5 text-[#9E4B68]" />
                             )}
                             <span>{s.deviceName}</span>
                             {s.isCurrent && (
@@ -3246,7 +3377,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             )}
                           </div>
                         </td>
-                        <td className="p-3 font-mono text-[11px] text-[#82796F]">
+                        <td className="p-3 font-mono text-[11px] text-[#635B52] dark:text-[#A89F95]">
                           <div>IP {s.ipAddress}</div>
                           <div>Last active {new Date(s.lastActiveAt || s.createdAt).toLocaleString()}</div>
                         </td>
@@ -3256,9 +3387,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               variant="glass"
                               size="sm"
                               onClick={async () => {
-                                await api.adminRevokeSession(s.id);
-                                showFeedback(`Revoked session on ${s.deviceName}.`);
-                                await loadAll();
+                                try {
+                                  await api.adminRevokeSession(s.id);
+                                  showFeedback(`Revoked session on ${s.deviceName}.`);
+                                  await loadAll();
+                                } catch (err: any) {
+                                  showFeedback(err?.message || 'Failed to revoke session.', true);
+                                }
                               }}
                             >
                               Revoke
@@ -3269,9 +3404,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               variant="black"
                               size="sm"
                               onClick={async () => {
-                                const res = await api.adminRevokeUserSessions(s.userId!);
-                                showFeedback(`Revoked ${res.revokedCount} session(s) for ${s.handle || s.userId}.`);
-                                await loadAll();
+                                try {
+                                  const res = await api.adminRevokeUserSessions(s.userId!);
+                                  showFeedback(`Revoked ${res.revokedCount} session(s) for ${s.handle || s.userId}.`);
+                                  await loadAll();
+                                } catch (err: any) {
+                                  showFeedback(err?.message || 'Failed to revoke user sessions.', true);
+                                }
                               }}
                             >
                               Sign Out User
@@ -3289,7 +3428,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <div className="p-4 border-b border-[#171613]/10 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="font-serif font-bold text-base">Security Events &amp; Suspicious Alerts</div>
-                    <div className="text-[11px] text-[#82796F]">
+                    <div className="text-[11px] text-[#635B52] dark:text-[#A89F95]">
                       Tracks failed login bursts, token reuse alerts, MFA challenges, and remote session revocations.
                     </div>
                   </div>
@@ -3300,13 +3439,17 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         type="button"
                         onClick={async () => {
                           setSecuritySeverityFilter(sev);
-                          const evs = await api.adminGetSecurityEvents(sev);
-                          setSecurityEvents(evs);
+                          try {
+                            const evs = await api.adminGetSecurityEvents(sev);
+                            setSecurityEvents(evs);
+                          } catch (err: any) {
+                            showFeedback(err?.message || 'Failed to filter security events.', true);
+                          }
                         }}
                         className={`px-2.5 py-1 rounded-lg font-mono uppercase cursor-pointer border ${
                           securitySeverityFilter === sev
                             ? 'bg-[#D98BA5] text-[#171613] border-[#D98BA5] font-bold'
-                            : 'glass-subtle text-[#82796F] border-[#171613]/10 dark:border-white/10'
+                            : 'glass-subtle text-[#635B52] dark:text-[#A89F95] border-[#171613]/10 dark:border-white/10'
                         }`}
                       >
                         {sev}
@@ -3316,7 +3459,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </div>
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#82796F] uppercase">
+                    <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase">
                       <th className="p-3">Severity</th>
                       <th className="p-3">Event</th>
                       <th className="p-3">Account / Identifier</th>
@@ -3334,7 +3477,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                 ? 'bg-[#171613] text-[#F5EFE3] dark:bg-[#4A2532]'
                                 : ev.severity === 'warning'
                                 ? 'bg-[#F6E2E6] text-[#171613] border border-[#D98BA5]'
-                                : 'glass-subtle text-[#82796F]'
+                                : 'glass-subtle text-[#635B52] dark:text-[#A89F95]'
                             }`}
                           >
                             {ev.severity}
@@ -3342,19 +3485,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         </td>
                         <td className="p-3 font-mono font-semibold">{ev.eventType}</td>
                         <td className="p-3 font-mono text-[11px]">{ev.handle || ev.identifier || ev.userId || '—'}</td>
-                        <td className="p-3 text-[11px] text-[#82796F]">
+                        <td className="p-3 text-[11px] text-[#635B52] dark:text-[#A89F95]">
                           {ev.ipAddress ? `IP ${ev.ipAddress}` : ''}
                           {ev.deviceName ? ` · ${ev.deviceName}` : ''}
                           {Object.keys(ev.details || {}).length > 0 ? ` · ${JSON.stringify(ev.details)}` : ''}
                         </td>
-                        <td className="p-3 font-mono text-[11px] text-[#82796F]">
+                        <td className="p-3 font-mono text-[11px] text-[#635B52] dark:text-[#A89F95]">
                           {new Date(ev.createdAt).toLocaleString()}
                         </td>
                       </tr>
                     ))}
                     {securityEvents.length === 0 && (
                       <tr>
-                        <td colSpan={5} className="p-4 text-center text-[#82796F]">
+                        <td colSpan={5} className="p-4 text-center text-[#635B52] dark:text-[#A89F95]">
                           No security events matching filter.
                         </td>
                       </tr>
@@ -3369,7 +3512,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </div>
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#82796F] uppercase">
+                    <tr className="bg-[#E8DDCC]/55 dark:bg-white/5 border-b border-[#171613]/10 dark:border-white/10 text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] uppercase">
                       <th className="p-3">Actor</th>
                       <th className="p-3">Action</th>
                       <th className="p-3">Target</th>
@@ -3381,8 +3524,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <tr key={log.id}>
                         <td className="p-3 font-mono">{log.adminHandle}</td>
                         <td className="p-3 font-mono font-semibold">{log.action}</td>
-                        <td className="p-3 font-mono text-[11px] text-[#82796F]">{log.targetType}:{log.targetId}</td>
-                        <td className="p-3 font-mono text-[11px] text-[#82796F]">{new Date(log.createdAt).toLocaleString()}</td>
+                        <td className="p-3 font-mono text-[11px] text-[#635B52] dark:text-[#A89F95]">{log.targetType}:{log.targetId}</td>
+                        <td className="p-3 font-mono text-[11px] text-[#635B52] dark:text-[#A89F95]">{new Date(log.createdAt).toLocaleString()}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -3424,9 +3567,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             onChange={(e) => setEditPostForm({ ...editPostForm, distributionScope: e.target.value as any })}
             className="w-full px-3 py-2 glass-input rounded-xl"
           >
-            <option value="feed">Main Feed</option>
-            <option value="nearby">Nearby Feed</option>
-            <option value="all">All Campus Feeds</option>
+            <option value="standard">Standard Feed</option>
+            <option value="featured">Featured Feeds</option>
+            <option value="global">Global Broadcast</option>
           </select>
           <div className="flex justify-end gap-2">
             <GlassButton variant="glass" size="sm" onClick={() => setEditPostTarget(null)}>Cancel</GlassButton>
@@ -3644,7 +3787,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
       <GlassModal isOpen={Boolean(deleteUserTarget)} onClose={() => setDeleteUserTarget(null)} title="Delete User Permanently" maxWidthClass="max-w-md">
         <div className="p-5 space-y-3 text-xs">
-          <p className="text-[#82796F]">
+          <p className="text-[#635B52] dark:text-[#A89F95]">
             Type <code className="font-mono font-bold">PERMANENTLY_DELETE</code> below to confirm permanent erasure.
           </p>
           <input value={deleteConfirmText} onChange={(e) => setDeleteConfirmText(e.target.value)} placeholder="PERMANENTLY_DELETE" className="w-full px-3.5 py-2.5 glass-input rounded-xl font-mono" />
@@ -3668,7 +3811,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             <div className="max-h-72 overflow-y-auto space-y-2">
               {inspectedMessages.map((m) => (
                 <div key={m.id} className="p-2.5 rounded-xl bg-[#FFFCF7]/75 dark:bg-white/5 border border-[#171613]/10 dark:border-white/10">
-                  <div className="font-mono text-[11px] font-semibold text-[#C4718E]">{m.senderHandle}</div>
+                  <div className="font-mono text-[11px] font-semibold text-[#9E4B68] dark:text-[#E5A4BA]">{m.senderHandle}</div>
                   <div className="mt-0.5">{m.text}</div>
                 </div>
               ))}
@@ -3682,10 +3825,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           onSubmit={async (e) => {
             e.preventDefault();
             if (!editCommTarget) return;
-            await api.adminUpdateCommunity(editCommTarget.id, editCommForm);
-            showFeedback(`Updated ${editCommForm.name}.`);
-            setEditCommTarget(null);
-            await loadAll();
+            try {
+              await api.adminUpdateCommunity(editCommTarget.id, editCommForm);
+              showFeedback(`Updated ${editCommForm.name}.`);
+              setEditCommTarget(null);
+              await loadAll();
+            } catch (err: any) {
+              showFeedback(err?.message || 'Failed to update community.', true);
+            }
           }}
           className="p-5 space-y-3 text-xs"
         >
@@ -3713,10 +3860,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               size="sm"
               onClick={async () => {
                 if (!appealTarget) return;
-                await api.reviewAppeal(appealTarget.id, appealDecision, appealNotes);
-                showFeedback(`Appeal ${appealDecision}.`);
-                setAppealTarget(null);
-                await loadAll();
+                try {
+                  await api.reviewAppeal(appealTarget.id, appealDecision, appealNotes);
+                  showFeedback(`Appeal ${appealDecision}.`);
+                  setAppealTarget(null);
+                  await loadAll();
+                } catch (err: any) {
+                  showFeedback(err?.message || 'Failed to submit appeal decision.', true);
+                }
               }}
             >
               Submit Decision
@@ -3728,7 +3879,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       <GlassModal isOpen={Boolean(showCleanOrphansConfirm && storage)} onClose={() => setShowCleanOrphansConfirm(false)} title="Clean Orphaned Files?" maxWidthClass="max-w-md">
         {storage && (
           <div className="p-5 space-y-3 text-xs">
-            <p className="text-[#82796F]">
+            <p className="text-[#635B52] dark:text-[#A89F95]">
               {storage.orphans.count} unreferenced upload file(s) ({formatBytes(storage.orphans.totalBytes)}) will be removed.
             </p>
             <div className="flex justify-end gap-2">
@@ -3756,12 +3907,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         <form
           onSubmit={async (e) => {
             e.preventDefault();
-            await api.adminRegisterFeature(newFeatureForm);
-            showFeedback(`Registered feature flag "${newFeatureForm.key}".`);
-            setShowAddFeatureModal(false);
-            setNewFeatureForm({ key: '', name: '', description: '', category: 'discovery' });
-            await loadAll();
-            await syncPublicConfig();
+            try {
+              await api.adminRegisterFeature(newFeatureForm);
+              showFeedback(`Registered feature flag "${newFeatureForm.key}".`);
+              setShowAddFeatureModal(false);
+              setNewFeatureForm({ key: '', name: '', description: '', category: 'discovery' });
+              await loadAll();
+              await syncPublicConfig();
+            } catch (err: any) {
+              showFeedback(err?.message || 'Failed to register feature flag.', true);
+            }
           }}
           className="p-5 space-y-3 text-xs"
         >
@@ -3794,7 +3949,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         maxWidthClass="max-w-sm"
       >
         <div className="p-5 space-y-3.5 text-xs">
-          <p className="text-[#82796F] dark:text-[#A89F95] leading-relaxed">
+          <p className="text-[#635B52] dark:text-[#A89F95] leading-relaxed">
             For security, sensitive administrative changes require recent verification. Confirm with your Admin password or registered passkey to continue.
           </p>
           {reauthError && (
@@ -3862,7 +4017,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   }}
                   className="w-full"
                 >
-                  <Fingerprint className="w-3.5 h-3.5 text-[#C4718E]" />
+                  <Fingerprint className="w-3.5 h-3.5 text-[#9E4B68]" />
                   <span>Confirm with Passkey</span>
                 </GlassButton>
               )}

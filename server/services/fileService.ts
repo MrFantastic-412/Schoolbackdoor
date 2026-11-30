@@ -369,6 +369,10 @@ function upsertMediaAssetRecord(params: {
       ON CONFLICT(filename) DO UPDATE SET
         thumb_filename = COALESCE(excluded.thumb_filename, media_assets.thumb_filename),
         owner_id = COALESCE(media_assets.owner_id, excluded.owner_id),
+        context_type = CASE
+          WHEN excluded.context_type != 'upload' THEN excluded.context_type
+          ELSE media_assets.context_type
+        END,
         byte_size = excluded.byte_size,
         width = COALESCE(excluded.width, media_assets.width),
         height = COALESCE(excluded.height, media_assets.height),
@@ -662,19 +666,21 @@ export const fileService = {
     avatarInput: string,
     userId: string,
     thumbnailDataUrl?: string,
-    options?: { maxBytesOverride?: number }
+    options?: { maxBytesOverride?: number; deferOwnerLink?: boolean }
   ): { avatarUrl: string; avatarThumbUrl: string } {
     const clean = String(avatarInput || '').trim();
     if (!clean) {
       throw new MediaValidationError('Avatar image data is empty.', 400, 'EMPTY_IMAGE');
     }
 
+    const effectiveOwnerId = options?.deferOwnerLink ? undefined : userId;
+
     if (clean.startsWith('/api/uploads/')) {
       const filename = path.basename(clean);
       if (!isValidUploadFilename(filename) || !this.getUploadPath(filename)) {
         throw new MediaValidationError('Referenced avatar upload was not found.', 404, 'UPLOAD_NOT_FOUND');
       }
-      this.markMediaContext([clean], 'profile', userId);
+      this.markMediaContext([clean], 'profile', effectiveOwnerId);
       const thumbName = thumbnailDataUrl?.startsWith('/api/uploads/')
         ? path.basename(thumbnailDataUrl)
         : `thumb-${filename}`;
@@ -693,7 +699,7 @@ export const fileService = {
       );
     }
 
-    const saved = this.saveBase64Image(clean, userId, {
+    const saved = this.saveBase64Image(clean, effectiveOwnerId, {
       thumbnailDataUrl,
       maxBytesOverride: options?.maxBytesOverride,
       contextType: 'profile',
@@ -736,6 +742,9 @@ export const fileService = {
         );
       }
     }
+    if (options?.contextType && options.contextType !== 'upload' && result.length > 0) {
+      this.markMediaContext(result, options.contextType, ownerId);
+    }
     return result;
   },
 
@@ -767,6 +776,9 @@ export const fileService = {
         );
       }
     }
+    if (options?.contextType && options.contextType !== 'upload' && result.length > 0) {
+      this.markMediaContext(result, options.contextType, ownerId);
+    }
     return result;
   },
 
@@ -793,7 +805,7 @@ export const fileService = {
   /**
    * Extracts `/api/uploads/<filename>` basenames from URLs or JSON arrays (including thumb-* sibling).
    */
-  extractUploadFilenames(raw: string | string[] | null | undefined): string[] {
+  extractUploadFilenames(raw: unknown): string[] {
     if (!raw) return [];
     let list: string[] = [];
     if (Array.isArray(raw)) {
@@ -906,7 +918,7 @@ export const fileService = {
           };
         }
 
-        // 2. Check active non-hidden, non-deleted posts & comments
+        // 2. Check active non-hidden, non-deleted, non-expired posts & comments
         const activePost = conn
           .prepare(`
             SELECT p.id, p.author_id, p.community_id, p.is_anonymous, COALESCE(pr.is_private, 0) as author_is_private
@@ -915,6 +927,7 @@ export const fileService = {
             WHERE p.images_json LIKE ? ESCAPE '\\'
               AND p.deleted_at IS NULL
               AND COALESCE(p.is_hidden, 0) = 0
+              AND (COALESCE(p.is_pinned, 0) = 1 OR p.created_at >= datetime('now', '-72 hours'))
             ORDER BY p.created_at DESC
             LIMIT 1
           `)
@@ -932,6 +945,7 @@ export const fileService = {
                   AND c.deleted_at IS NULL
                   AND p.deleted_at IS NULL
                   AND COALESCE(p.is_hidden, 0) = 0
+                  AND (COALESCE(p.is_pinned, 0) = 1 OR p.created_at >= datetime('now', '-72 hours'))
                 ORDER BY c.created_at DESC
                 LIMIT 1
               `)
@@ -953,13 +967,14 @@ export const fileService = {
           };
         }
 
-        // 3. Check active (non-deleted) chat messages & record participants for strict ACL
+        // 3. Check active (non-deleted, non-expired) chat messages & record participants for strict ACL
         const activeMsg = conn
           .prepare(`
             SELECT id, chat_id, created_at
             FROM messages
             WHERE images_json LIKE ? ESCAPE '\\'
               AND deleted_at IS NULL
+              AND created_at >= datetime('now', '-72 hours')
             ORDER BY created_at DESC
             LIMIT 1
           `)
@@ -980,12 +995,16 @@ export const fileService = {
           };
         }
 
-        // 4. If referenced ONLY by soft-deleted or hidden content, immediately deny access (404)
+        // 4. If referenced ONLY by soft-deleted, hidden, or expired (>72h) content, immediately deny access (404)
         const deletedOrHiddenPost = conn
           .prepare(`
             SELECT id FROM posts
             WHERE images_json LIKE ? ESCAPE '\\'
-              AND (deleted_at IS NOT NULL OR COALESCE(is_hidden, 0) = 1)
+              AND (
+                deleted_at IS NOT NULL
+                OR COALESCE(is_hidden, 0) = 1
+                OR (COALESCE(is_pinned, 0) = 0 AND created_at < datetime('now', '-72 hours'))
+              )
             LIMIT 1
           `)
           .get(likePattern);
@@ -994,7 +1013,12 @@ export const fileService = {
             SELECT c.id FROM comments c
             LEFT JOIN posts p ON p.id = c.post_id
             WHERE c.images_json LIKE ? ESCAPE '\\'
-              AND (c.deleted_at IS NOT NULL OR p.deleted_at IS NOT NULL OR COALESCE(p.is_hidden, 0) = 1)
+              AND (
+                c.deleted_at IS NOT NULL
+                OR p.deleted_at IS NOT NULL
+                OR COALESCE(p.is_hidden, 0) = 1
+                OR (COALESCE(p.is_pinned, 0) = 0 AND p.created_at < datetime('now', '-72 hours'))
+              )
             LIMIT 1
           `)
           .get(likePattern);
@@ -1002,7 +1026,7 @@ export const fileService = {
           .prepare(`
             SELECT id FROM messages
             WHERE images_json LIKE ? ESCAPE '\\'
-              AND deleted_at IS NOT NULL
+              AND (deleted_at IS NOT NULL OR created_at < datetime('now', '-72 hours'))
             LIMIT 1
           `)
           .get(likePattern);
@@ -1054,6 +1078,7 @@ export const fileService = {
     if (!policy.accessible) return false;
     if (policy.isPrivateChatMedia) {
       if (!viewerId) return false;
+      if (viewerRole === 'admin') return true;
       return policy.allowedUserIds.includes(viewerId);
     }
     if (policy.communityId) {
@@ -1207,13 +1232,13 @@ export const fileService = {
       addRefs(r.image_url);
     }
 
-    // Protect staged/pending uploads inside the 30-min compose window or soft-deleted media still inside 72h grace period
+    // Protect ONLY unattached/staged uploads inside the 30-min compose window, plus soft-deleted media still inside 72h grace period
     try {
       for (const m of db
         .prepare(`
           SELECT filename, thumb_filename
           FROM media_assets
-          WHERE (deleted_at IS NULL AND created_at >= datetime('now', '-30 minutes'))
+          WHERE (deleted_at IS NULL AND context_type = 'upload' AND created_at >= datetime('now', '-30 minutes'))
              OR (deleted_at IS NOT NULL AND datetime(deleted_at) > datetime('now', '-72 hours'))
         `)
         .all() as Array<{ filename: string; thumb_filename: string | null }>) {
@@ -1238,12 +1263,27 @@ export const fileService = {
     const uploadsDir = getUploadsDir();
     let deletedCount = 0;
     let freedBytes = 0;
+    const unreferenced: string[] = [];
 
     for (const name of unique) {
       cache.invalidate(`uploads:policy:${name}`);
-      if (stillReferenced.has(name)) {
-        continue;
+      if (!stillReferenced.has(name)) {
+        unreferenced.push(name);
       }
+    }
+
+    if (unreferenced.length > 0) {
+      try {
+        const placeholders = unreferenced.map(() => '?').join(', ');
+        db.prepare(
+          `DELETE FROM media_assets WHERE filename IN (${placeholders}) OR thumb_filename IN (${placeholders})`
+        ).run(...unreferenced, ...unreferenced);
+      } catch {
+        // non-fatal
+      }
+    }
+
+    for (const name of unreferenced) {
       const fp = path.resolve(uploadsDir, name);
       if (!fp.startsWith(uploadsDir + path.sep)) continue;
       if (fs.existsSync(fp)) {

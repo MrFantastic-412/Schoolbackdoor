@@ -404,7 +404,7 @@ export const moderatorService = {
       db.prepare('SELECT COUNT(*) as c FROM reports WHERE reviewed_by = ? OR assigned_to = ?').get(modId, modId) as any
     )?.c || 0;
     const hiddenPostsCount = (
-      db.prepare("SELECT COUNT(*) as c FROM posts WHERE COALESCE(is_hidden, 0) = 1 AND created_at >= datetime('now', '-72 hours')").get() as any
+      db.prepare("SELECT COUNT(*) as c FROM posts WHERE deleted_at IS NULL AND COALESCE(is_hidden, 0) = 1 AND created_at >= datetime('now', '-72 hours')").get() as any
     )?.c || 0;
     const activeRestrictedUsers = (
       db.prepare('SELECT COUNT(*) as c FROM users WHERE account_restricted_until > CURRENT_TIMESTAMP').get() as any
@@ -471,7 +471,7 @@ export const moderatorService = {
           FROM posts p
           JOIN users u ON u.id = p.author_id
           LEFT JOIN user_profiles pr ON pr.user_id = p.author_id
-          WHERE p.id = ?
+          WHERE p.id = ? AND p.deleted_at IS NULL
         `).get(r.target_id) as any;
         if (post) {
           const hideAnonAuthor = Boolean(post.is_anonymous) && actorRole !== 'admin';
@@ -500,7 +500,7 @@ export const moderatorService = {
           FROM comments c
           JOIN users u ON u.id = c.author_id
           LEFT JOIN user_profiles pr ON pr.user_id = c.author_id
-          WHERE c.id = ?
+          WHERE c.id = ? AND c.deleted_at IS NULL
         `).get(r.target_id) as any;
         if (comment) {
           targetPreview = {
@@ -717,7 +717,7 @@ export const moderatorService = {
       runInTransaction(() => {
         db.prepare('DELETE FROM comments WHERE id = ?').run(targetId);
         db.prepare(
-          'UPDATE posts SET comments_count = (SELECT COUNT(*) FROM comments WHERE post_id = ?) WHERE id = ?'
+          'UPDATE posts SET comments_count = (SELECT COUNT(*) FROM comments WHERE post_id = ? AND deleted_at IS NULL) WHERE id = ?'
         ).run(comment.post_id, comment.post_id);
       });
       cache.invalidatePrefix('posts:');
@@ -873,6 +873,7 @@ export const moderatorService = {
       JOIN posts p ON p.id = r.target_id AND r.target_type = 'post'
       JOIN communities c ON c.id = p.community_id
       LEFT JOIN user_profiles pr ON pr.user_id = p.author_id
+      WHERE p.deleted_at IS NULL
       GROUP BY p.id
       ORDER BY reports_count DESC, p.created_at DESC
       LIMIT 40
@@ -880,10 +881,10 @@ export const moderatorService = {
 
     const communities = db.prepare(`
       SELECT c.id, c.name, c.acronym, c.category, c.member_count, c.location,
-             (SELECT COUNT(*) FROM posts p WHERE p.community_id = c.id AND p.created_at >= datetime('now', '-72 hours')) as active_posts_count,
+             (SELECT COUNT(*) FROM posts p WHERE p.community_id = c.id AND p.deleted_at IS NULL AND p.created_at >= datetime('now', '-72 hours')) as active_posts_count,
              (SELECT COUNT(*) FROM reports r
               JOIN posts p ON p.id = r.target_id AND r.target_type = 'post'
-              WHERE p.community_id = c.id AND r.status = 'pending') as pending_reports_count
+              WHERE p.community_id = c.id AND p.deleted_at IS NULL AND r.status = 'pending') as pending_reports_count
       FROM communities c
       ORDER BY pending_reports_count DESC, active_posts_count DESC, c.member_count DESC
       LIMIT 40

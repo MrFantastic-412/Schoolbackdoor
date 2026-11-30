@@ -29,7 +29,7 @@ export const LocationBadge: React.FC<LocationBadgeProps> = ({
         className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[34px] rounded-xl text-xs font-medium glass-subtle hover:bg-[#F6E2E6]/75 dark:hover:bg-[#D98BA5]/20 text-[#171613] dark:text-[#F5EFE3] transition-colors cursor-pointer group max-w-full"
         title="Click to view pinned location details and map"
       >
-        <MapPin className="w-3.5 h-3.5 text-[#C4718E] dark:text-[#E5A4BA] group-hover:text-[#171613] dark:group-hover:text-[#F5EFE3] transition-colors shrink-0" />
+        <MapPin className="w-3.5 h-3.5 text-[#9E4B68] dark:text-[#E5A4BA] group-hover:text-[#171613] dark:group-hover:text-[#F5EFE3] transition-colors shrink-0" />
         <span className="truncate max-w-[170px] sm:max-w-[220px] font-sans">
           {location.name}
         </span>
@@ -39,7 +39,7 @@ export const LocationBadge: React.FC<LocationBadgeProps> = ({
           </span>
         )}
         {showCoordinates && (
-          <span className="text-[10px] text-[#82796F] dark:text-[#A89F95] font-mono hidden md:inline shrink-0">
+          <span className="text-[10px] text-[#635B52] dark:text-[#A89F95] font-mono hidden md:inline shrink-0">
             ({location.coordinates[0].toFixed(3)}, {location.coordinates[1].toFixed(3)})
           </span>
         )}

@@ -333,14 +333,14 @@ const PostCard: React.FC<PostCardProps> = memo(
           padding="md"
           className={`hover:bg-[#FFFCF7]/72 dark:hover:bg-[#1E1C18]/90 transition-colors ${
             post.isAdminPost || post.isAnnouncement
-              ? 'border-[#C4718E]/45 dark:border-[#D98BA5]/40'
+              ? 'border-[#9E4B68]/45 dark:border-[#D98BA5]/40'
               : ''
           }`}
         >
         {(post.isAdminPost || post.isAnnouncement || post.isPinned || post.isFeatured) && (
           <div className="flex flex-wrap items-center gap-2 pb-2.5 mb-2.5 border-b border-[#171613]/8 dark:border-[#F5EFE3]/10 text-[11px]">
             {(post.isAdminPost || post.isAnnouncement) && (
-              <span className="inline-flex items-center gap-1.5 font-semibold text-[#C4718E] dark:text-[#E5A4BA]">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[#9E4B68] dark:text-[#E5A4BA]">
                 <Megaphone className="w-3.5 h-3.5 shrink-0" />
                 <span>Official Admin Notice</span>
               </span>
@@ -348,12 +348,12 @@ const PostCard: React.FC<PostCardProps> = memo(
             {post.isPinned && (
               <span className="inline-flex items-center gap-1 font-medium text-[#171613] dark:text-[#F5EFE3]">
                 {(post.isAdminPost || post.isAnnouncement) && <span aria-hidden="true">·</span>}
-                <Pin className="w-3 h-3 text-[#C4718E] dark:text-[#E5A4BA] shrink-0" />
+                <Pin className="w-3 h-3 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0" />
                 <span>Pinned</span>
               </span>
             )}
             {post.isFeatured && (
-              <span className="inline-flex items-center gap-1 font-medium text-[#82796F] dark:text-[#A89F95]">
+              <span className="inline-flex items-center gap-1 font-medium text-[#635B52] dark:text-[#A89F95]">
                 {(post.isAdminPost || post.isAnnouncement || post.isPinned) && <span aria-hidden="true">·</span>}
                 <span>Featured</span>
               </span>
@@ -385,7 +385,7 @@ const PostCard: React.FC<PostCardProps> = memo(
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span
                   className={`text-sm font-semibold text-[#171613] dark:text-[#F5EFE3] truncate ${
-                    canClickAuthor ? 'group-hover:text-[#C4718E] dark:group-hover:text-[#E5A4BA] transition-colors' : ''
+                    canClickAuthor ? 'group-hover:text-[#9E4B68] dark:group-hover:text-[#E5A4BA] transition-colors' : ''
                   }`}
                 >
                   {post.authorName}
@@ -393,9 +393,9 @@ const PostCard: React.FC<PostCardProps> = memo(
                 {post.verified && (
                   <ShieldCheck className="w-3.5 h-3.5 text-[#D98BA5] shrink-0" />
                 )}
-                <span className="text-xs text-[#82796F] dark:text-[#A89F95] font-mono">{post.authorHandle}</span>
+                <span className="text-xs text-[#635B52] dark:text-[#A89F95] font-mono">{post.authorHandle}</span>
               </div>
-              <div className="flex items-center gap-1.5 text-[11px] text-[#82796F] dark:text-[#A89F95] flex-wrap">
+              <div className="flex items-center gap-1.5 text-[11px] text-[#635B52] dark:text-[#A89F95] flex-wrap">
                 <span>{post.department}</span>
                 <span aria-hidden="true">·</span>
                 <span>{post.level}</span>
@@ -410,14 +410,14 @@ const PostCard: React.FC<PostCardProps> = memo(
 
           <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
             {post.isTrending && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#C4718E] dark:text-[#E5A4BA] bg-[#F6E2E6]/90 dark:bg-[#D98BA5]/20 border border-[#D98BA5]/45 px-2 py-0.5 rounded-md whitespace-nowrap shrink-0">
+              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#9E4B68] dark:text-[#E5A4BA] bg-[#F6E2E6]/90 dark:bg-[#D98BA5]/20 border border-[#D98BA5]/45 px-2 py-0.5 rounded-md whitespace-nowrap shrink-0">
                 <Flame className="w-3 h-3 shrink-0" />
                 <span>Trending</span>
               </span>
             )}
             {post.areaLabel && !post.location && (
               <span className="inline-flex items-center gap-1 text-[10px] font-medium text-[#171613] dark:text-[#F5EFE3] bg-[#E8DDCC]/75 dark:bg-[#23211C] border border-[#171613]/10 dark:border-[#F5EFE3]/15 px-2 py-0.5 rounded-md whitespace-nowrap shrink-0">
-                <MapPin className="w-2.5 h-2.5 text-[#C4718E] dark:text-[#E5A4BA] shrink-0" />
+                <MapPin className="w-2.5 h-2.5 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0" />
                 <span>{post.areaLabel}</span>
               </span>
             )}
@@ -438,7 +438,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                     }}
                     aria-label="Edit post"
                     title="Edit post"
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] hover:bg-[#E8DDCC]/55 dark:hover:bg-[#23211C] cursor-pointer transition-colors"
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] hover:bg-[#E8DDCC]/55 dark:hover:bg-[#23211C] cursor-pointer transition-colors"
                   >
                     <Pencil className="w-3.5 h-3.5" />
                   </button>
@@ -450,7 +450,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                         type="button"
                         disabled={isDeletingPost}
                         onClick={handleDeletePostConfirm}
-                        className="px-2 py-1 rounded-lg bg-[#C4718E] text-[#FFFCF7] text-[10px] font-semibold cursor-pointer"
+                        className="px-2 py-1 rounded-lg bg-[#9E4B68] text-[#FFFCF7] text-[10px] font-semibold cursor-pointer"
                       >
                         {isDeletingPost ? '...' : 'Delete'}
                       </button>
@@ -458,7 +458,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                         type="button"
                         disabled={isDeletingPost}
                         onClick={() => setConfirmDeletePost(false)}
-                        className="px-2 py-1 rounded-lg glass-subtle text-[10px] text-[#82796F] dark:text-[#A89F95] cursor-pointer"
+                        className="px-2 py-1 rounded-lg glass-subtle text-[10px] text-[#635B52] dark:text-[#A89F95] cursor-pointer"
                       >
                         Cancel
                       </button>
@@ -472,7 +472,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                       }}
                       aria-label="Delete post"
                       title="Delete post"
-                      className="w-8 h-8 rounded-lg flex items-center justify-center text-[#82796F] dark:text-[#A89F95] hover:text-[#C4718E] hover:bg-[#F6E2E6]/60 dark:hover:bg-[#D98BA5]/20 cursor-pointer transition-colors"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-[#635B52] dark:text-[#A89F95] hover:text-[#9E4B68] hover:bg-[#F6E2E6]/60 dark:hover:bg-[#D98BA5]/20 cursor-pointer transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -557,7 +557,7 @@ const PostCard: React.FC<PostCardProps> = memo(
         )}
 
         {/* Action Bar */}
-        <div className="mt-4 pt-3 border-t border-[#171613]/8 dark:border-[#F5EFE3]/10 flex flex-wrap items-center justify-between gap-x-1 gap-y-1.5 text-xs text-[#82796F] dark:text-[#A89F95]">
+        <div className="mt-4 pt-3 border-t border-[#171613]/8 dark:border-[#F5EFE3]/10 flex flex-wrap items-center justify-between gap-x-1 gap-y-1.5 text-xs text-[#635B52] dark:text-[#A89F95]">
           <div className="flex flex-wrap items-center gap-0.5 sm:gap-1.5">
             <button
               type="button"
@@ -595,7 +595,7 @@ const PostCard: React.FC<PostCardProps> = memo(
               aria-label="Repost"
               className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-xl transition-colors cursor-pointer min-h-[40px] tabular-nums whitespace-nowrap shrink-0 ${
                 post.isReposted
-                  ? 'bg-[#F6E2E6] dark:bg-[#D98BA5]/25 text-[#C4718E] dark:text-[#E5A4BA] font-semibold'
+                  ? 'bg-[#F6E2E6] dark:bg-[#D98BA5]/25 text-[#9E4B68] dark:text-[#E5A4BA] font-semibold'
                   : 'hover:text-[#171613] dark:hover:text-[#F5EFE3] hover:bg-[#E8DDCC]/50 dark:hover:bg-[#23211C]'
               }`}
             >
@@ -606,7 +606,7 @@ const PostCard: React.FC<PostCardProps> = memo(
             <span
               aria-label={`${post.viewsCount ?? 0} views`}
               title="Unique views"
-              className="flex items-center gap-1 px-1.5 sm:px-2 py-1 min-h-[40px] text-[11px] text-[#82796F] dark:text-[#A89F95] font-mono tabular-nums whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 px-1.5 sm:px-2 py-1 min-h-[40px] text-[11px] text-[#635B52] dark:text-[#A89F95] font-mono tabular-nums whitespace-nowrap shrink-0"
             >
               <Eye className="w-3.5 h-3.5 shrink-0" />
               <span>{post.viewsCount ?? 0}</span>
@@ -636,7 +636,7 @@ const PostCard: React.FC<PostCardProps> = memo(
               className="w-10 h-10 rounded-xl flex items-center justify-center hover:text-[#171613] dark:hover:text-[#F5EFE3] hover:bg-[#E8DDCC]/50 dark:hover:bg-[#23211C] transition-colors cursor-pointer shrink-0"
             >
               {isCopied ? (
-                <Check className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA]" />
+                <Check className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
               ) : (
                 <Share2 className="w-4 h-4" />
               )}
@@ -650,8 +650,8 @@ const PostCard: React.FC<PostCardProps> = memo(
               title={isReported ? 'Reported to Admin moderation' : 'Report inappropriate content'}
               className={`min-h-[40px] px-2.5 rounded-xl flex items-center gap-1 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
                 isReported
-                  ? 'bg-[#F6E2E6]/80 dark:bg-[#D98BA5]/20 text-[#C4718E] dark:text-[#E5A4BA] border border-[#D98BA5]/40 cursor-default'
-                  : 'hover:text-[#C4718E] dark:hover:text-[#E5A4BA] hover:bg-[#F6E2E6]/60 dark:hover:bg-[#D98BA5]/15 cursor-pointer'
+                  ? 'bg-[#F6E2E6]/80 dark:bg-[#D98BA5]/20 text-[#9E4B68] dark:text-[#E5A4BA] border border-[#D98BA5]/40 cursor-default'
+                  : 'hover:text-[#9E4B68] dark:hover:text-[#E5A4BA] hover:bg-[#F6E2E6]/60 dark:hover:bg-[#D98BA5]/15 cursor-pointer'
               }`}
             >
               <Flag className="w-3.5 h-3.5 shrink-0" />
@@ -682,7 +682,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                   return (
                     <div key={comment.id} className="flex flex-col gap-1.5">
                       <div className="bg-[#FFFCF7]/75 dark:bg-[#23211C] rounded-xl p-3 text-xs text-[#171613] dark:text-[#F5EFE3] border border-[#171613]/8 dark:border-[#F5EFE3]/10">
-                        <div className="flex items-center justify-between text-[#82796F] dark:text-[#A89F95] mb-1 gap-2 flex-wrap">
+                        <div className="flex items-center justify-between text-[#635B52] dark:text-[#A89F95] mb-1 gap-2 flex-wrap">
                           <button
                             type="button"
                             disabled={!comment.authorId || !onViewUserProfile}
@@ -691,7 +691,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                             }
                             className={`flex items-center gap-2 font-semibold text-[#171613] dark:text-[#F5EFE3] text-left min-w-0 break-words ${
                               comment.authorId && onViewUserProfile
-                                ? 'hover:text-[#C4718E] dark:hover:text-[#E5A4BA] cursor-pointer'
+                                ? 'hover:text-[#9E4B68] dark:hover:text-[#E5A4BA] cursor-pointer'
                                 : 'cursor-default'
                             }`}
                           >
@@ -705,7 +705,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                             />
                             <span className="truncate">
                               {comment.authorName}{' '}
-                              <span className="font-normal font-mono text-[11px] text-[#82796F] dark:text-[#A89F95]">
+                              <span className="font-normal font-mono text-[11px] text-[#635B52] dark:text-[#A89F95]">
                                 {comment.authorHandle}
                               </span>
                             </span>
@@ -739,7 +739,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                                         onDeleteComment(post.id, comment.id);
                                         setConfirmDeleteCommentId(null);
                                       }}
-                                      className="px-1.5 py-0.5 rounded bg-[#C4718E] text-[#FFFCF7] text-[10px] font-semibold cursor-pointer"
+                                      className="px-1.5 py-0.5 rounded bg-[#9E4B68] text-[#FFFCF7] text-[10px] font-semibold cursor-pointer"
                                     >
                                       Confirm
                                     </button>
@@ -751,7 +751,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                                         setConfirmDeleteCommentId(comment.id);
                                       }}
                                       aria-label="Delete comment"
-                                      className="p-1 rounded hover:bg-[#F6E2E6] dark:hover:bg-[#D98BA5]/20 hover:text-[#C4718E] cursor-pointer"
+                                      className="p-1 rounded hover:bg-[#F6E2E6] dark:hover:bg-[#D98BA5]/20 hover:text-[#9E4B68] cursor-pointer"
                                     >
                                       <Trash2 className="w-3 h-3" />
                                     </button>
@@ -786,7 +786,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                               <button
                                 type="button"
                                 onClick={() => setEditingCommentId(null)}
-                                className="px-2 py-1 text-[11px] text-[#82796F] dark:text-[#A89F95] cursor-pointer"
+                                className="px-2 py-1 text-[11px] text-[#635B52] dark:text-[#A89F95] cursor-pointer"
                               >
                                 Cancel
                               </button>
@@ -830,13 +830,13 @@ const PostCard: React.FC<PostCardProps> = memo(
                           <button
                             type="button"
                             onClick={() => onSetReplyTarget(post.id, comment)}
-                            className="inline-flex items-center gap-1 font-semibold text-[#82796F] dark:text-[#A89F95] hover:text-[#C4718E] dark:hover:text-[#E5A4BA] cursor-pointer py-0.5"
+                            className="inline-flex items-center gap-1 font-semibold text-[#635B52] dark:text-[#A89F95] hover:text-[#9E4B68] dark:hover:text-[#E5A4BA] cursor-pointer py-0.5"
                           >
                             <CornerDownRight className="w-3 h-3" />
                             <span>Reply</span>
                           </button>
                           {childReplies.length > 0 && (
-                            <span className="text-[#82796F] dark:text-[#A89F95] font-mono">
+                            <span className="text-[#635B52] dark:text-[#A89F95] font-mono">
                               {childReplies.length}{' '}
                               {childReplies.length === 1 ? 'reply' : 'replies'}
                             </span>
@@ -858,7 +858,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                                 key={reply.id}
                                 className="bg-[#F5EFE3]/70 dark:bg-[#1E1C18] rounded-xl p-2.5 text-xs text-[#171613] dark:text-[#F5EFE3] border border-[#171613]/6 dark:border-[#F5EFE3]/10"
                               >
-                                <div className="flex items-center justify-between text-[#82796F] dark:text-[#A89F95] mb-0.5 gap-2 flex-wrap">
+                                <div className="flex items-center justify-between text-[#635B52] dark:text-[#A89F95] mb-0.5 gap-2 flex-wrap">
                                   <button
                                     type="button"
                                     disabled={!reply.authorId || !onViewUserProfile}
@@ -867,7 +867,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                                     }
                                     className={`flex items-center gap-1.5 font-semibold text-[#171613] dark:text-[#F5EFE3] text-left min-w-0 break-words ${
                                       reply.authorId && onViewUserProfile
-                                        ? 'hover:text-[#C4718E] dark:hover:text-[#E5A4BA] cursor-pointer'
+                                        ? 'hover:text-[#9E4B68] dark:hover:text-[#E5A4BA] cursor-pointer'
                                         : 'cursor-default'
                                     }`}
                                   >
@@ -882,7 +882,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                                     />
                                     <span className="truncate">
                                       {reply.authorName}{' '}
-                                      <span className="font-normal font-mono text-[10px] text-[#82796F] dark:text-[#A89F95]">
+                                      <span className="font-normal font-mono text-[10px] text-[#635B52] dark:text-[#A89F95]">
                                         {reply.authorHandle}
                                       </span>
                                     </span>
@@ -916,7 +916,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                                                 onDeleteComment(post.id, reply.id);
                                                 setConfirmDeleteCommentId(null);
                                               }}
-                                              className="px-1.5 py-0.5 rounded bg-[#C4718E] text-[#FFFCF7] text-[10px] font-semibold cursor-pointer"
+                                              className="px-1.5 py-0.5 rounded bg-[#9E4B68] text-[#FFFCF7] text-[10px] font-semibold cursor-pointer"
                                             >
                                               Confirm
                                             </button>
@@ -928,7 +928,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                                                 setConfirmDeleteCommentId(reply.id);
                                               }}
                                               aria-label="Delete reply"
-                                              className="p-0.5 rounded hover:bg-[#F6E2E6] dark:hover:bg-[#D98BA5]/20 hover:text-[#C4718E] cursor-pointer"
+                                              className="p-0.5 rounded hover:bg-[#F6E2E6] dark:hover:bg-[#D98BA5]/20 hover:text-[#9E4B68] cursor-pointer"
                                             >
                                               <Trash2 className="w-2.5 h-2.5" />
                                             </button>
@@ -963,7 +963,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                                       <button
                                         type="button"
                                         onClick={() => setEditingCommentId(null)}
-                                        className="px-2 py-0.5 text-[11px] text-[#82796F] dark:text-[#A89F95] cursor-pointer"
+                                        className="px-2 py-0.5 text-[11px] text-[#635B52] dark:text-[#A89F95] cursor-pointer"
                                       >
                                         Cancel
                                       </button>
@@ -1011,7 +1011,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                             <button
                               type="button"
                               onClick={() => toggleThreadExpand(comment.id)}
-                              className="self-start text-[11px] font-semibold text-[#C4718E] dark:text-[#E5A4BA] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer py-0.5"
+                              className="self-start text-[11px] font-semibold text-[#9E4B68] dark:text-[#E5A4BA] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer py-0.5"
                             >
                               {isExpanded
                                 ? 'Hide extra replies'
@@ -1025,7 +1025,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                 })}
               </div>
             ) : (
-              <div className="text-xs text-[#82796F] dark:text-[#A89F95] italic py-1">
+              <div className="text-xs text-[#635B52] dark:text-[#A89F95] italic py-1">
                 No comments yet. Start the conversation below.
               </div>
             )}
@@ -1039,7 +1039,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                   type="button"
                   onClick={() => onSetReplyTarget(post.id, null)}
                   aria-label="Cancel reply"
-                  className="text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer p-1"
+                  className="text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer p-1"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -1051,10 +1051,10 @@ const PostCard: React.FC<PostCardProps> = memo(
                 <div className="px-3 py-2 rounded-xl glass-subtle text-[11px] flex flex-col gap-1.5">
                   <div className="flex items-center justify-between text-[#171613] dark:text-[#F5EFE3]">
                     <span className="inline-flex items-center gap-1.5">
-                      <Loader2 className="w-3 h-3 animate-spin text-[#C4718E]" />
+                      <Loader2 className="w-3 h-3 animate-spin text-[#9E4B68]" />
                       <span>{commentImageUpload.label}</span>
                     </span>
-                    <span className="font-mono tabular-nums text-[#82796F] dark:text-[#A89F95]">
+                    <span className="font-mono tabular-nums text-[#635B52] dark:text-[#A89F95]">
                       {commentImageUpload.progress}%
                     </span>
                   </div>
@@ -1070,7 +1070,7 @@ const PostCard: React.FC<PostCardProps> = memo(
               {commentImageError && (
                 <div className="px-3 py-2 rounded-xl bg-[#F6E2E6] dark:bg-[#D98BA5]/20 border border-[#D98BA5] text-[11px] text-[#171613] dark:text-[#F5EFE3] flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 min-w-0">
-                    <AlertCircle className="w-3.5 h-3.5 text-[#C4718E] shrink-0" />
+                    <AlertCircle className="w-3.5 h-3.5 text-[#9E4B68] shrink-0" />
                     <span className="truncate">{commentImageError}</span>
                   </span>
                   <button
@@ -1142,7 +1142,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                   className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-45 ${
                     commentImages.length > 0
                       ? 'bg-[#D98BA5] text-[#171613]'
-                      : 'glass-subtle text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3]'
+                      : 'glass-subtle text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3]'
                   }`}
                 >
                   {commentImageUpload?.active ? (
@@ -1169,7 +1169,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                       : 'Write a comment (type @ to tag)...'
                   }
                   disabled={isCommentSubmitting}
-                  className="flex-1 min-h-[40px] glass-input rounded-xl px-3.5 py-2 text-xs text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#82796F] dark:placeholder:text-[#A89F95]"
+                  className="flex-1 min-h-[40px] glass-input rounded-xl px-3.5 py-2 text-xs text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#635B52] dark:placeholder:text-[#A89F95]"
                 />
                 <GlassButton
                   type="submit"
@@ -1186,7 +1186,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                 </GlassButton>
               </form>
 
-              <div className="text-[10px] font-mono text-[#82796F] dark:text-[#A89F95] px-1">
+              <div className="text-[10px] font-mono text-[#635B52] dark:text-[#A89F95] px-1">
                 Photos: {commentImages.length}/{MAX_ATTACHMENTS_POST} · {IMAGE_UPLOAD_GUIDANCE}
               </div>
             </div>
@@ -1200,7 +1200,7 @@ const PostCard: React.FC<PostCardProps> = memo(
 
 PostCard.displayName = 'PostCard';
 
-export const HomePage: React.FC<HomePageProps> = ({
+export const HomePage: React.FC<HomePageProps> = memo(({
   posts,
   notices,
   onToggleLike,
@@ -1252,6 +1252,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   const trackedViewsSetRef = useRef<Set<string>>(new Set());
   const pendingViewIdsRef = useRef<Set<string>>(new Set());
   const flushTimerRef = useRef<number | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
 
   const [expandedCommentsPostId, setExpandedCommentsPostId] = useState<string | null>(
     focusedPostId || null
@@ -1292,37 +1293,59 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [isSearchingFriends, setIsSearchingFriends] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
 
+  const [friendSearchError, setFriendSearchError] = useState<string | null>(null);
+  const [friendSearchRetryNonce, setFriendSearchRetryNonce] = useState(0);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  const signedIn = isAuthenticated ?? Boolean(profile.userId);
 
   useEffect(() => {
     const q = friendQuery.trim();
     if (!q && !mobileSearchOpen) {
       setFriendResults([]);
+      setFriendSearchError(null);
       return;
     }
+    let active = true;
     const timer = setTimeout(async () => {
       setIsSearchingFriends(true);
+      setFriendSearchError(null);
       try {
         const res = await api.searchUsers(q, 8);
-        setFriendResults(res);
-      } catch {
-        // Ignore transient search errors
+        if (active) setFriendResults(res);
+      } catch (err: any) {
+        if (active) {
+          setFriendSearchError(err?.message || 'Unable to search students right now.');
+        }
       } finally {
-        setIsSearchingFriends(false);
+        if (active) setIsSearchingFriends(false);
       }
     }, 220);
-    return () => clearTimeout(timer);
-  }, [friendQuery, mobileSearchOpen]);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [friendQuery, mobileSearchOpen, friendSearchRetryNonce]);
 
   // Initial suggestions on desktop rail
   useEffect(() => {
+    let active = true;
     api
       .searchUsers('', 5)
       .then((res) => {
+        if (!active) return;
+        setFriendSearchError(null);
         if (res.length > 0) setFriendResults(res);
       })
-      .catch(() => {});
-  }, [profile.userId]);
+      .catch((err: any) => {
+        if (active) {
+          setFriendSearchError(err?.message || 'Unable to load suggested students.');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [profile.userId, friendSearchRetryNonce]);
 
   // Infinite scroll IntersectionObserver
   useEffect(() => {
@@ -1401,7 +1424,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       },
       { enableHighAccuracy: false, timeout: 7000, maximumAge: 180000 }
     );
-  }, [handleSelectLocationFilter, onNotify, onRequireAuth, onUpdateLocationConsent]);
+  }, [handleSelectLocationFilter, onNotify, onRequireAuth, onUpdateLocationConsent, signedIn]);
 
   const handlePostVisible = useCallback(
     (postId: string) => {
@@ -1434,6 +1457,10 @@ export const HomePage: React.FC<HomePageProps> = ({
       if (flushTimerRef.current !== null) {
         window.clearTimeout(flushTimerRef.current);
         flushTimerRef.current = null;
+      }
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
       }
     };
   }, []);
@@ -1635,7 +1662,8 @@ export const HomePage: React.FC<HomePageProps> = ({
         onSharePostTracked?.(post.id);
         setCopiedPostId(post.id);
         onNotify?.('Post link copied to clipboard');
-        setTimeout(() => setCopiedPostId(null), 2000);
+        if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = window.setTimeout(() => setCopiedPostId(null), 2000);
       } catch {
         // User cancelled native share sheet
       }
@@ -1658,8 +1686,6 @@ export const HomePage: React.FC<HomePageProps> = ({
       title,
     });
   }, []);
-
-  const signedIn = isAuthenticated ?? Boolean(profile.userId);
 
   const handleQuickConnect = async (target: UserSearchResult) => {
     if (!signedIn) {
@@ -1726,13 +1752,13 @@ export const HomePage: React.FC<HomePageProps> = ({
         <div className="w-full md:max-w-2xl flex-1 flex flex-col gap-5">
           {/* Editorial Header */}
           <div className="flex flex-col gap-2 pb-3 border-b border-[#171613]/10 dark:border-[#F5EFE3]/10">
-            <div className="text-[11px] uppercase tracking-widest text-[#82796F] dark:text-[#A89F95] flex items-center justify-between gap-2 flex-wrap">
+            <div className="text-[11px] uppercase tracking-widest text-[#635B52] dark:text-[#A89F95] flex items-center justify-between gap-2 flex-wrap">
               <span>Independent Student Network</span>
               {onlinePresence && (
                 <span className="inline-flex items-center gap-1.5 text-[#171613] dark:text-[#F5EFE3] font-semibold normal-case tracking-normal tabular-nums">
                   <span
                     className={`w-2 h-2 rounded-full ${
-                      onlinePresence.onlineCount > 0 ? 'bg-[#D98BA5]' : 'bg-[#82796F] dark:bg-[#A89F95]'
+                      onlinePresence.onlineCount > 0 ? 'bg-[#D98BA5]' : 'bg-[#635B52] dark:bg-[#A89F95]'
                     }`}
                     aria-hidden="true"
                   />
@@ -1752,11 +1778,11 @@ export const HomePage: React.FC<HomePageProps> = ({
                 }}
                 className="lg:hidden inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-xl glass-subtle text-xs font-semibold text-[#171613] dark:text-[#F5EFE3] whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Search className="w-3.5 h-3.5 text-[#C4718E]" />
+                <Search className="w-3.5 h-3.5 text-[#9E4B68]" />
                 <span>Find Friends</span>
               </button>
             </div>
-            <p className="text-xs text-[#82796F] dark:text-[#A89F95] leading-relaxed">
+            <p className="text-xs text-[#635B52] dark:text-[#A89F95] leading-relaxed">
               Share everyday stories, memes, discussions, photos, and school life.
             </p>
           </div>
@@ -1765,19 +1791,19 @@ export const HomePage: React.FC<HomePageProps> = ({
           {mobileSearchOpen && (
             <GlassCard tone="cream" padding="md" className="lg:hidden space-y-3 animate-sb-in">
               <div className="flex items-center gap-2">
-                <Search className="w-4 h-4 text-[#82796F] dark:text-[#A89F95] shrink-0" />
+                <Search className="w-4 h-4 text-[#635B52] dark:text-[#A89F95] shrink-0" />
                 <input
                   type="text"
                   value={friendQuery}
                   onChange={(e) => setFriendQuery(e.target.value)}
                   placeholder="Search friends by @username or name..."
-                  className="flex-1 bg-transparent text-xs text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#82796F] dark:placeholder:text-[#A89F95] focus:outline-none"
+                  className="flex-1 bg-transparent text-xs text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#635B52] dark:placeholder:text-[#A89F95] focus:outline-none"
                 />
                 {friendQuery && (
                   <button
                     type="button"
                     onClick={() => setFriendQuery('')}
-                    className="text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer p-1"
+                    className="text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer p-1"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -1785,9 +1811,20 @@ export const HomePage: React.FC<HomePageProps> = ({
               </div>
               <div className="divide-y divide-[#171613]/8 dark:divide-[#F5EFE3]/10">
                 {isSearchingFriends ? (
-                  <div className="py-2 text-xs text-[#82796F] dark:text-[#A89F95]">Searching...</div>
+                  <div className="py-2 text-xs text-[#635B52] dark:text-[#A89F95]">Searching...</div>
+                ) : friendSearchError ? (
+                  <div className="py-2 flex items-center justify-between gap-2 text-xs text-[#9E4B68] dark:text-[#E5A4BA]">
+                    <span>{friendSearchError}</span>
+                    <button
+                      type="button"
+                      onClick={() => setFriendSearchRetryNonce((n) => n + 1)}
+                      className="px-2.5 py-1 rounded-lg bg-[#171613] text-[#F5EFE3] dark:bg-[#F5EFE3] dark:text-[#171613] text-[11px] font-semibold cursor-pointer shrink-0"
+                    >
+                      Retry
+                    </button>
+                  </div>
                 ) : friendResults.length === 0 ? (
-                  <div className="py-2 text-xs text-[#82796F] dark:text-[#A89F95]">No matching users found.</div>
+                  <div className="py-2 text-xs text-[#635B52] dark:text-[#A89F95]">No matching users found.</div>
                 ) : (
                   friendResults.map((u) => (
                     <div key={u.userId} className="py-2 flex items-center justify-between gap-2">
@@ -1807,7 +1844,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                           <div className="text-xs font-semibold text-[#171613] dark:text-[#F5EFE3] truncate">
                             {u.name}
                           </div>
-                          <div className="text-[11px] font-mono text-[#82796F] dark:text-[#A89F95] truncate">
+                          <div className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95] truncate">
                             {u.handle}
                           </div>
                         </div>
@@ -1856,7 +1893,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               size="md"
               className="w-9 h-9"
             />
-            <div className="flex-1 text-xs md:text-sm text-[#82796F] dark:text-[#A89F95] group-hover:text-[#171613] dark:group-hover:text-[#F5EFE3] transition-colors truncate">
+            <div className="flex-1 text-xs md:text-sm text-[#635B52] dark:text-[#A89F95] group-hover:text-[#171613] dark:group-hover:text-[#F5EFE3] transition-colors truncate">
               What&apos;s on your mind? Share a story, meme, photo, or discussion...
             </div>
             <span className="glass-pink text-[#171613] w-9 h-9 rounded-xl flex items-center justify-center shrink-0">
@@ -1894,7 +1931,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       : 'glass-subtle border-[#171613]/10 dark:border-[#F5EFE3]/12 text-[#171613] dark:text-[#F5EFE3] hover:bg-[#FFFCF7]/90 dark:hover:bg-[#23211C]'
                   }`}
                 >
-                  <MapPin className="w-3.5 h-3.5 text-[#C4718E] dark:text-[#E5A4BA] shrink-0" />
+                  <MapPin className="w-3.5 h-3.5 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0" />
                   <span>{getLocationFilterLabel(activeLocation, profile.preferredLocationArea)}</span>
                   <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isLocationMenuOpen ? 'rotate-180' : ''}`} />
                 </button>
@@ -1913,7 +1950,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         type="button"
                         onClick={() => setIsLocationMenuOpen(false)}
                         aria-label="Close location menu"
-                        className="p-1 rounded-lg text-[#82796F] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
+                        className="p-1 rounded-lg text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -1969,7 +2006,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     </div>
 
                     <div className="flex flex-col gap-1 max-h-48 overflow-y-auto pr-0.5">
-                      <span className="text-[10px] font-mono uppercase tracking-wider text-[#82796F] dark:text-[#A89F95] px-1">
+                      <span className="text-[10px] font-mono uppercase tracking-wider text-[#635B52] dark:text-[#A89F95] px-1">
                         Campus &amp; Communities
                       </span>
                       {CAMPUS_AREA_OPTIONS.map((area) => {
@@ -1987,11 +2024,11 @@ export const HomePage: React.FC<HomePageProps> = ({
                           >
                             <div className="min-w-0">
                               <div className="truncate">{area.label}</div>
-                              <div className="text-[10px] text-[#82796F] dark:text-[#A89F95] truncate">
+                              <div className="text-[10px] text-[#635B52] dark:text-[#A89F95] truncate">
                                 {area.description}
                               </div>
                             </div>
-                            {selected && <Check className="w-3.5 h-3.5 text-[#C4718E] shrink-0" />}
+                            {selected && <Check className="w-3.5 h-3.5 text-[#9E4B68] shrink-0" />}
                           </button>
                         );
                       })}
@@ -2000,7 +2037,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     {savedLocations.length > 0 && (
                       <div className="pt-2 border-t border-[#171613]/10 dark:border-[#F5EFE3]/10 flex flex-col gap-1">
                         <div className="flex items-center justify-between px-1">
-                          <span className="text-[10px] font-mono uppercase tracking-wider text-[#C4718E] dark:text-[#E5A4BA]">
+                          <span className="text-[10px] font-mono uppercase tracking-wider text-[#9E4B68] dark:text-[#E5A4BA]">
                             Your Saved &amp; Pinned Spots
                           </span>
                           <button
@@ -2009,7 +2046,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                               setIsLocationMenuOpen(false);
                               onNavigateToUpdates('saved');
                             }}
-                            className="text-[10px] font-semibold text-[#171613] dark:text-[#F5EFE3] hover:text-[#C4718E] cursor-pointer"
+                            className="text-[10px] font-semibold text-[#171613] dark:text-[#F5EFE3] hover:text-[#9E4B68] cursor-pointer"
                           >
                             Manage →
                           </button>
@@ -2033,7 +2070,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                                 {spot.isPinned ? (
                                   <Pin className="w-3 h-3 fill-current text-[#D98BA5]" />
                                 ) : (
-                                  <Bookmark className="w-3 h-3 text-[#C4718E]" />
+                                  <Bookmark className="w-3 h-3 text-[#9E4B68]" />
                                 )}
                                 <span className="max-w-[130px] truncate">{spot.displayName}</span>
                               </button>
@@ -2097,11 +2134,11 @@ export const HomePage: React.FC<HomePageProps> = ({
                           disabled={isDetectingArea}
                           className="w-full py-1.5 px-2.5 rounded-xl glass-subtle text-xs font-semibold text-[#171613] dark:text-[#F5EFE3] flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#FFFCF7]/90 dark:hover:bg-[#23211C]"
                         >
-                          <Navigation className="w-3.5 h-3.5 text-[#C4718E]" />
+                          <Navigation className="w-3.5 h-3.5 text-[#9E4B68]" />
                           <span>{isDetectingArea ? 'Detecting coarse area...' : 'Detect Nearest Area'}</span>
                         </button>
 
-                        <p className="text-[10px] text-[#82796F] dark:text-[#A89F95] leading-snug">
+                        <p className="text-[10px] text-[#635B52] dark:text-[#A89F95] leading-snug">
                           Privacy guaranteed: only your chosen coarse campus area is used — never exact GPS coordinates.
                         </p>
                       </div>
@@ -2118,7 +2155,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs animate-sb-in"
               >
                 <div className="flex items-center gap-2 text-[#171613] dark:text-[#F5EFE3]">
-                  <Compass className="w-4 h-4 text-[#C4718E] shrink-0" />
+                  <Compass className="w-4 h-4 text-[#9E4B68] shrink-0" />
                   <span>
                     Pick a campus area or turn on optional area sharing to boost nearby posts.
                   </span>
@@ -2173,7 +2210,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             {isLoading && filteredPosts.length === 0 ? (
               <FeedSkeleton count={3} />
             ) : filteredPosts.length === 0 && !feedError ? (
-              <GlassCard tone="subtle" padding="lg" className="text-center text-xs text-[#82796F] dark:text-[#A89F95] flex flex-col items-center gap-2">
+              <GlassCard tone="subtle" padding="lg" className="text-center text-xs text-[#635B52] dark:text-[#A89F95] flex flex-col items-center gap-2">
                 <span>No posts matched this feed view yet. Start the conversation!</span>
                 {activeLocation !== 'all' && (
                   <GlassButton
@@ -2237,7 +2274,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 className="flex items-center justify-between gap-3 border border-[#D98BA5]/50"
               >
                 <div className="flex items-center gap-2 text-xs text-[#171613] dark:text-[#F5EFE3]">
-                  <AlertCircle className="w-4 h-4 text-[#C4718E] shrink-0" />
+                  <AlertCircle className="w-4 h-4 text-[#9E4B68] shrink-0" />
                   <span>{feedError}</span>
                 </div>
                 {onRetryLoad && (
@@ -2259,7 +2296,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             )}
 
             {!hasMorePosts && filteredPosts.length > 0 && !isLoading && (
-              <div className="text-center text-[11px] text-[#82796F] dark:text-[#A89F95] py-2">
+              <div className="text-center text-[11px] text-[#635B52] dark:text-[#A89F95] py-2">
                 You&apos;re caught up with the last 72 hours of posts.
               </div>
             )}
@@ -2272,23 +2309,34 @@ export const HomePage: React.FC<HomePageProps> = ({
           <GlassCard tone="cream" padding="md" className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <h2 className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3]">Find Friends</h2>
-              <span className="text-[11px] font-mono text-[#82796F] dark:text-[#A89F95]">@username</span>
+              <span className="text-[11px] font-mono text-[#635B52] dark:text-[#A89F95]">@username</span>
             </div>
             <div className="flex items-center gap-2 glass-input rounded-xl px-3 py-2">
-              <Search className="w-3.5 h-3.5 text-[#82796F] dark:text-[#A89F95] shrink-0" />
+              <Search className="w-3.5 h-3.5 text-[#635B52] dark:text-[#A89F95] shrink-0" />
               <input
                 type="text"
                 value={friendQuery}
                 onChange={(e) => setFriendQuery(e.target.value)}
                 placeholder="Search by @username or name..."
-                className="w-full bg-transparent text-xs text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#82796F] dark:placeholder:text-[#A89F95] focus:outline-none"
+                className="w-full bg-transparent text-xs text-[#171613] dark:text-[#F5EFE3] placeholder:text-[#635B52] dark:placeholder:text-[#A89F95] focus:outline-none"
               />
             </div>
             <div className="flex flex-col divide-y divide-[#171613]/8 dark:divide-[#F5EFE3]/10">
               {isSearchingFriends ? (
-                <div className="py-2 text-xs text-[#82796F] dark:text-[#A89F95]">Searching...</div>
+                <div className="py-2 text-xs text-[#635B52] dark:text-[#A89F95]">Searching...</div>
+              ) : friendSearchError ? (
+                <div className="py-2 flex items-center justify-between gap-2 text-xs text-[#9E4B68] dark:text-[#E5A4BA]">
+                  <span>{friendSearchError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setFriendSearchRetryNonce((n) => n + 1)}
+                    className="px-2.5 py-1 rounded-lg bg-[#171613] text-[#F5EFE3] dark:bg-[#F5EFE3] dark:text-[#171613] text-[11px] font-semibold cursor-pointer shrink-0"
+                  >
+                    Retry
+                  </button>
+                </div>
               ) : friendResults.length === 0 ? (
-                <div className="py-2 text-xs text-[#82796F] dark:text-[#A89F95]">
+                <div className="py-2 text-xs text-[#635B52] dark:text-[#A89F95]">
                   No users matched that search.
                 </div>
               ) : (
@@ -2307,10 +2355,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                         size="sm"
                       />
                       <div className="min-w-0">
-                        <div className="text-xs font-semibold text-[#171613] dark:text-[#F5EFE3] truncate group-hover:text-[#C4718E] dark:group-hover:text-[#E5A4BA] transition-colors">
+                        <div className="text-xs font-semibold text-[#171613] dark:text-[#F5EFE3] truncate group-hover:text-[#9E4B68] dark:group-hover:text-[#E5A4BA] transition-colors">
                           {u.name}
                         </div>
-                        <div className="text-[10px] font-mono text-[#82796F] dark:text-[#A89F95] truncate">
+                        <div className="text-[10px] font-mono text-[#635B52] dark:text-[#A89F95] truncate">
                           {u.handle}
                         </div>
                       </div>
@@ -2326,7 +2374,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                     >
                       {u.isConnected ? (
                         <>
-                          <UserCheck className="w-3 h-3 text-[#C4718E]" />
+                          <UserCheck className="w-3 h-3 text-[#9E4B68]" />
                           <span>Connected</span>
                         </>
                       ) : (
@@ -2350,19 +2398,19 @@ export const HomePage: React.FC<HomePageProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigateToUpdates?.()}
-                className="text-xs text-[#C4718E] dark:text-[#E5A4BA] hover:text-[#171613] dark:hover:text-[#F5EFE3] font-semibold cursor-pointer"
+                className="text-xs text-[#9E4B68] dark:text-[#E5A4BA] hover:text-[#171613] dark:hover:text-[#F5EFE3] font-semibold cursor-pointer"
               >
                 View all →
               </button>
             </div>
-            <p className="text-xs text-[#82796F] dark:text-[#A89F95]">
+            <p className="text-xs text-[#635B52] dark:text-[#A89F95]">
               Student community highlights, events, and updates.
             </p>
 
             <div className="flex flex-col divide-y divide-[#171613]/8 dark:divide-[#F5EFE3]/10">
               {notices.slice(0, 3).map((notice) => (
                 <div key={notice.id} className="py-2.5 first:pt-0 last:pb-0 flex flex-col gap-1">
-                  <div className="flex items-center justify-between text-[11px] text-[#82796F] dark:text-[#A89F95]">
+                  <div className="flex items-center justify-between text-[11px] text-[#635B52] dark:text-[#A89F95]">
                     <span className="font-semibold text-[#171613] dark:text-[#F5EFE3] truncate max-w-[170px]">
                       {notice.source}
                     </span>
@@ -2376,7 +2424,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             </div>
           </GlassCard>
 
-          <div className="px-2 text-[11px] text-[#82796F] dark:text-[#A89F95] leading-relaxed">
+          <div className="px-2 text-[11px] text-[#635B52] dark:text-[#A89F95] leading-relaxed">
             <p>
               Schoolbackdoor is an independent social network built for students to connect, share, and belong.
             </p>
@@ -2417,4 +2465,6 @@ export const HomePage: React.FC<HomePageProps> = ({
       </Suspense>
     </div>
   );
-};
+});
+
+HomePage.displayName = 'HomePage';

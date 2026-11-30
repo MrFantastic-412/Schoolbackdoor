@@ -19,6 +19,15 @@ export interface SendMessageInput {
   client_id?: string;
 }
 
+function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
 export const chatService = {
   /**
    * Purges chat messages older than 72 hours from the database
@@ -112,6 +121,7 @@ export const chatService = {
       FROM messages m
       JOIN user_profiles pr ON pr.user_id = m.sender_id
       WHERE m.chat_id IN (${placeholders})
+        AND m.deleted_at IS NULL
         AND m.created_at >= datetime('now', '-72 hours')
       ORDER BY m.created_at ASC
     `).all(...chatIds) as any[];
@@ -247,8 +257,8 @@ export const chatService = {
             isMe,
             status: (isMe && isReadInDirect ? 'read' : 'sent') as 'sent' | 'read',
             readAt: isReadInDirect ? m.read_at : undefined,
-            location: m.location_json ? JSON.parse(m.location_json) : undefined,
-            images: m.images_json ? JSON.parse(m.images_json) : undefined,
+            location: safeJsonParse(m.location_json, undefined),
+            images: safeJsonParse(m.images_json, undefined),
           };
         }),
       };
@@ -273,7 +283,7 @@ export const chatService = {
       const unreadRows = db.prepare(`
         SELECT id, sender_id
         FROM messages
-        WHERE chat_id = ? AND sender_id != ? AND read_at IS NULL
+        WHERE chat_id = ? AND sender_id != ? AND deleted_at IS NULL AND read_at IS NULL
       `).all(chatId, userId) as Array<{ id: string; sender_id: string }>;
 
       if (unreadRows.length > 0) {
@@ -283,7 +293,7 @@ export const chatService = {
         db.prepare(`
           UPDATE messages
           SET read_at = ?
-          WHERE chat_id = ? AND sender_id != ? AND read_at IS NULL
+          WHERE chat_id = ? AND sender_id != ? AND deleted_at IS NULL AND read_at IS NULL
         `).run(readAt, chatId, userId);
       }
     }
@@ -340,6 +350,7 @@ export const chatService = {
       FROM messages m
       JOIN user_profiles pr ON pr.user_id = m.sender_id
       WHERE m.chat_id = ?
+        AND m.deleted_at IS NULL
         AND m.created_at >= datetime('now', '-72 hours')
         AND (
           m.sender_id = ?
@@ -379,8 +390,8 @@ export const chatService = {
         isMe,
         status: (isMe && isReadInDirect ? 'read' : 'sent') as 'sent' | 'read',
         readAt: isReadInDirect ? m.read_at : undefined,
-        location: m.location_json ? JSON.parse(m.location_json) : undefined,
-        images: m.images_json ? JSON.parse(m.images_json) : undefined,
+        location: safeJsonParse(m.location_json, undefined),
+        images: safeJsonParse(m.images_json, undefined),
       };
     });
   },
@@ -406,6 +417,7 @@ export const chatService = {
     const totalRow = db.prepare(`
       SELECT COUNT(*) as c FROM messages
       WHERE chat_id = ?
+        AND deleted_at IS NULL
         AND created_at >= datetime('now', '-72 hours')
         AND (
           sender_id = ?
@@ -437,6 +449,7 @@ export const chatService = {
       FROM messages m
       JOIN user_profiles pr ON pr.user_id = m.sender_id
       WHERE m.chat_id = ?
+        AND m.deleted_at IS NULL
         AND m.created_at >= datetime('now', '-72 hours')
         AND (
           m.sender_id = ?
@@ -481,8 +494,8 @@ export const chatService = {
           isMe,
           status: (isMe && isReadInDirect ? 'read' : 'sent') as 'sent' | 'read',
           readAt: isReadInDirect ? m.read_at : undefined,
-          location: m.location_json ? JSON.parse(m.location_json) : undefined,
-          images: m.images_json ? JSON.parse(m.images_json) : undefined,
+          location: safeJsonParse(m.location_json, undefined),
+          images: safeJsonParse(m.images_json, undefined),
         };
       }),
       total,
@@ -593,7 +606,7 @@ export const chatService = {
           pr.avatar_thumb_url as sender_avatar_thumb_url
         FROM messages m
         JOIN user_profiles pr ON pr.user_id = m.sender_id
-        WHERE m.chat_id = ? AND m.client_id = ?
+        WHERE m.chat_id = ? AND m.client_id = ? AND m.deleted_at IS NULL
       `).get(chatId, input.client_id) as any;
 
       if (existing) {
@@ -626,8 +639,8 @@ export const chatService = {
           isMe,
           status: (isMe && isReadInDirect ? 'read' : 'sent') as 'sent' | 'read',
           readAt: isReadInDirect ? existing.read_at : undefined,
-          location: existing.location_json ? JSON.parse(existing.location_json) : undefined,
-          images: existing.images_json ? JSON.parse(existing.images_json) : undefined,
+          location: safeJsonParse(existing.location_json, undefined),
+          images: safeJsonParse(existing.images_json, undefined),
         };
       }
     }
@@ -669,7 +682,9 @@ export const chatService = {
     return runInTransaction(() => {
       const messageId = `m-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
       const locationJson = sanitizedLocation ? JSON.stringify(sanitizedLocation) : null;
-      const externalImages = fileService.externalizeImages(rawImages.length > 0 ? rawImages : undefined, senderId);
+      const externalImages = fileService.externalizeImages(rawImages.length > 0 ? rawImages : undefined, senderId, {
+        contextType: 'chat',
+      });
       const imagesJson = externalImages && externalImages.length > 0 ? JSON.stringify(externalImages) : null;
 
       db.prepare(`
@@ -802,7 +817,7 @@ export const chatService = {
           SELECT m.id, m.chat_id, m.sender_id, m.created_at, c.title as chat_title, c.type as chat_type
           FROM messages m
           JOIN chats c ON c.id = m.chat_id
-          WHERE m.id = ? AND m.chat_id = ? AND m.created_at >= datetime('now', '-72 hours')
+          WHERE m.id = ? AND m.chat_id = ? AND m.deleted_at IS NULL AND m.created_at >= datetime('now', '-72 hours')
         `
         )
         .get(messageId, chatId) as
@@ -833,7 +848,7 @@ export const chatService = {
       // Update chat last_message if this edited message is the latest message in chat
       const latestMsg = db
         .prepare(
-          `SELECT id FROM messages WHERE chat_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`
+          `SELECT id FROM messages WHERE chat_id = ? AND deleted_at IS NULL ORDER BY created_at DESC, rowid DESC LIMIT 1`
         )
         .get(chatId) as { id: string } | undefined;
 
@@ -882,7 +897,7 @@ export const chatService = {
    */
   deleteMessage(chatId: string, messageId: string, userId: string, userRole: string) {
     const existing = db
-      .prepare('SELECT id, sender_id, images_json FROM messages WHERE id = ? AND chat_id = ?')
+      .prepare('SELECT id, sender_id, images_json FROM messages WHERE id = ? AND chat_id = ? AND deleted_at IS NULL')
       .get(messageId, chatId) as
       | { id: string; sender_id: string; images_json: string | null }
       | undefined;
@@ -901,7 +916,7 @@ export const chatService = {
 
       const latest = db
         .prepare(
-          `SELECT text, location_json, images_json FROM messages WHERE chat_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`
+          `SELECT text, location_json, images_json FROM messages WHERE chat_id = ? AND deleted_at IS NULL ORDER BY created_at DESC, rowid DESC LIMIT 1`
         )
         .get(chatId) as { text: string | null; location_json: string | null; images_json: string | null } | undefined;
 
@@ -941,6 +956,13 @@ export const chatService = {
   createDirectChat(creatorId: string, targetUserId: string) {
     if (creatorId === targetUserId) {
       throw new Error('You cannot start a direct chat with yourself.');
+    }
+
+    const targetUser = db.prepare('SELECT id, status FROM users WHERE id = ?').get(targetUserId) as
+      | { id: string; status: string }
+      | undefined;
+    if (!targetUser || targetUser.status !== 'active') {
+      throw new Error('Recipient account is unavailable.');
     }
 
     if (blockService.isBlockedEitherWay(creatorId, targetUserId)) {
@@ -992,9 +1014,11 @@ export const chatService = {
     const permitted = db.prepare(`
       SELECT p.user_id, p.name, p.handle, p.department, p.level, p.avatar_initials, p.avatar_bg, p.avatar_url, p.avatar_thumb_url, p.verified
       FROM user_profiles p
+      JOIN users u ON u.id = p.user_id
       LEFT JOIN user_blocks ub1 ON ub1.blocker_id = ? AND ub1.blocked_id = p.user_id
       LEFT JOIN user_blocks ub2 ON ub2.blocker_id = p.user_id AND ub2.blocked_id = ?
       WHERE p.user_id != ?
+        AND u.status = 'active'
         AND ub1.id IS NULL
         AND ub2.id IS NULL
         AND (p.name LIKE ? ESCAPE '\\' OR p.handle LIKE ? ESCAPE '\\' OR p.department LIKE ? ESCAPE '\\')

@@ -285,6 +285,7 @@ export const feedRankingService = {
           SELECT id, author_id, is_anonymous, COALESCE(views_count, 0) as views_count
           FROM posts
           WHERE id IN (${placeholders})
+            AND deleted_at IS NULL
             AND COALESCE(is_hidden, 0) = 0
             AND created_at >= datetime('now', '-72 hours')
         `
@@ -394,7 +395,7 @@ export const feedRankingService = {
         .prepare(
           `SELECT id, author_id, is_anonymous, COALESCE(shares_count, 0) as shares_count
            FROM posts
-           WHERE id = ? AND COALESCE(is_hidden, 0) = 0 AND created_at >= datetime('now', '-72 hours')`
+           WHERE id = ? AND deleted_at IS NULL AND COALESCE(is_hidden, 0) = 0 AND created_at >= datetime('now', '-72 hours')`
         )
         .get(postId) as
         | { id: string; author_id: string; is_anonymous: number; shares_count: number }
@@ -517,7 +518,8 @@ export const feedRankingService = {
               COUNT(DISTINCT CASE WHEN created_at >= datetime('now', '-24 hours') THEN author_id END) as c24h_u,
               COUNT(DISTINCT author_id) as ctotal_u
             FROM comments
-            WHERE created_at >= datetime('now', '-72 hours')
+            WHERE deleted_at IS NULL
+              AND created_at >= datetime('now', '-72 hours')
             GROUP BY post_id
           `
           )
@@ -654,17 +656,17 @@ export const feedRankingService = {
             SELECT p.school_tag, p.author_id, 2.0 as w
             FROM likes l
             JOIN posts p ON p.id = l.post_id
-            WHERE l.user_id = ?
+            WHERE l.user_id = ? AND p.deleted_at IS NULL
             UNION ALL
             SELECT p.school_tag, p.author_id, 3.0 as w
             FROM comments c
             JOIN posts p ON p.id = c.post_id
-            WHERE c.author_id = ?
+            WHERE c.author_id = ? AND c.deleted_at IS NULL AND p.deleted_at IS NULL
             UNION ALL
             SELECT p.school_tag, p.author_id, 2.5 as w
             FROM post_reposts rp
             JOIN posts p ON p.id = rp.post_id
-            WHERE rp.user_id = ?
+            WHERE rp.user_id = ? AND p.deleted_at IS NULL
             LIMIT 120
           `
           )

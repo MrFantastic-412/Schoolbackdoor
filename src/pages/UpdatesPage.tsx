@@ -310,6 +310,8 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
     if (n.link.startsWith('/home')) onNavigateToTab('home', n.link);
     else if (n.link.startsWith('/chats')) onNavigateToTab('chats', n.link);
     else if (n.link.startsWith('/communities')) onNavigateToTab('communities', n.link);
+    else if (n.link.startsWith('/settings')) onNavigateToTab('settings', n.link);
+    else if (n.link.startsWith('/profile')) onNavigateToTab('profile', n.link);
     else if (n.link.startsWith('/admin')) onNavigateToTab('admin', n.link);
     else if (n.link.startsWith('/updates')) setActiveView('bulletins');
   };
@@ -322,14 +324,14 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
       case 'reply':
         return <MessageCircle className="w-4 h-4 text-[#171613] dark:text-[#F5EFE3]" />;
       case 'mention':
-        return <AtSign className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA]" />;
+        return <AtSign className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />;
       case 'message':
       case 'group':
         return <Users className="w-4 h-4 text-[#171613] dark:text-[#F5EFE3]" />;
       case 'announcement':
         return <FileText className="w-4 h-4 text-[#171613] dark:text-[#F5EFE3]" />;
       case 'system':
-        return <ShieldAlert className="w-4 h-4 text-[#C4718E] dark:text-[#E5A4BA]" />;
+        return <ShieldAlert className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />;
       case 'account':
         return <ShieldCheck className="w-4 h-4 text-[#D98BA5]" />;
       default:
@@ -436,13 +438,13 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
         <div className="border-b border-[#171613]/10 dark:border-[#F5EFE3]/10 pb-4 flex flex-col gap-4">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div>
-              <div className="text-[11px] uppercase tracking-widest text-[#82796F] dark:text-[#A89F95]">
+              <div className="text-[11px] uppercase tracking-widest text-[#635B52] dark:text-[#A89F95]">
                 Community Feed &amp; Spots
               </div>
               <h1 className="font-serif text-2xl md:text-3xl font-bold tracking-tight text-[#171613] dark:text-[#F5EFE3] mt-1">
                 Updates &amp; Landmarks
               </h1>
-              <p className="text-xs text-[#82796F] dark:text-[#A89F95] mt-1">
+              <p className="text-xs text-[#635B52] dark:text-[#A89F95] mt-1">
                 Live social activity, community announcements, landmarks, and your synced saved spots.
               </p>
             </div>
@@ -497,7 +499,7 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
 
               {unreadNotifsCount > 0 && onMarkAllNotificationsRead && (
                 <GlassButton variant="ghost" size="sm" onClick={onMarkAllNotificationsRead}>
-                  <CheckCheck className="w-3.5 h-3.5 text-[#C4718E]" />
+                  <CheckCheck className="w-3.5 h-3.5 text-[#9E4B68]" />
                   <span>Mark all read</span>
                 </GlassButton>
               )}
@@ -525,19 +527,19 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
                           <span className={`text-xs ${!n.isRead ? 'font-bold text-[#171613] dark:text-[#F5EFE3]' : 'font-medium text-[#171613]/85 dark:text-[#F5EFE3]/85'}`}>
                             {n.title}
                           </span>
-                          <span className="text-[10px] font-mono tabular-nums text-[#82796F] dark:text-[#A89F95] shrink-0">
+                          <span className="text-[10px] font-mono tabular-nums text-[#635B52] dark:text-[#A89F95] shrink-0">
                             {new Date(n.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                           </span>
                         </div>
 
-                        <p className="text-xs text-[#82796F] dark:text-[#A89F95] mt-1 line-clamp-2">{n.body}</p>
+                        <p className="text-xs text-[#635B52] dark:text-[#A89F95] mt-1 line-clamp-2">{n.body}</p>
 
-                        <div className="flex items-center gap-2 mt-2 text-[10px] text-[#82796F] dark:text-[#A89F95]">
+                        <div className="flex items-center gap-2 mt-2 text-[10px] text-[#635B52] dark:text-[#A89F95]">
                           <span className="uppercase tracking-wider font-mono text-[#171613] dark:text-[#F5EFE3]">{n.type}</span>
                           {n.link && (
                             <>
                               <span aria-hidden="true">·</span>
-                              <span className="font-medium text-[#C4718E] dark:text-[#E5A4BA]">Open →</span>
+                              <span className="font-medium text-[#9E4B68] dark:text-[#E5A4BA]">Open →</span>
                             </>
                           )}
                         </div>
@@ -555,7 +557,7 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
                 {notifError && (
                   <GlassCard tone="pink" padding="md" className="flex items-center justify-between gap-3 text-xs">
                     <div className="flex items-center gap-2 text-[#171613] dark:text-[#F5EFE3]">
-                      <AlertCircle className="w-4 h-4 text-[#C4718E] shrink-0" />
+                      <AlertCircle className="w-4 h-4 text-[#9E4B68] shrink-0" />
                       <span>{notifError}</span>
                     </div>
                     <GlassButton variant="black" size="sm" onClick={handleLoadMoreNotifications}>
@@ -570,7 +572,7 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
                 )}
               </>
             ) : (
-              <GlassCard tone="subtle" padding="lg" className="text-center text-xs text-[#82796F] dark:text-[#A89F95]">
+              <GlassCard tone="subtle" padding="lg" className="text-center text-xs text-[#635B52] dark:text-[#A89F95]">
                 {unreadOnly
                   ? 'No unread notifications right now.'
                   : 'No notifications yet. Activity from posts, replies, and chats will appear here.'}
@@ -613,7 +615,7 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
                   const isExpanded = expandedNoticeId === notice.id;
                   return (
                     <GlassCard key={notice.id} tone="subtle" padding="md">
-                      <div className="flex items-center justify-between text-xs text-[#82796F] dark:text-[#A89F95] mb-2 flex-wrap gap-2">
+                      <div className="flex items-center justify-between text-xs text-[#635B52] dark:text-[#A89F95] mb-2 flex-wrap gap-2">
                         <div className="flex items-center gap-1.5">
                           <span className="font-semibold text-[#171613] dark:text-[#F5EFE3] flex items-center gap-1">
                             {notice.source}
@@ -639,14 +641,14 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
 
                       {isExpanded && (
                         <div className="mt-4 bg-[#FFFCF7]/80 dark:bg-[#23211C] p-4 rounded-xl border border-[#171613]/10 dark:border-[#F5EFE3]/10">
-                          <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-[#82796F] dark:text-[#A89F95] mb-2">
+                          <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-[#635B52] dark:text-[#A89F95] mb-2">
                             <FileText className="w-3.5 h-3.5 text-[#D98BA5]" />
                             <span>Community Notice &amp; Digest</span>
                           </div>
                           <div className="font-serif text-xs md:text-sm text-[#171613] dark:text-[#F5EFE3] leading-relaxed">
                             <p>{notice.fullBody}</p>
                           </div>
-                          <div className="mt-3 pt-2 border-t border-[#171613]/8 dark:border-[#F5EFE3]/10 flex items-center justify-between text-[11px] text-[#82796F] dark:text-[#A89F95] font-mono">
+                          <div className="mt-3 pt-2 border-t border-[#171613]/8 dark:border-[#F5EFE3]/10 flex items-center justify-between text-[11px] text-[#635B52] dark:text-[#A89F95] font-mono">
                             <span>Schoolbackdoor Independent Digest</span>
                             <span className="text-[#171613] dark:text-[#F5EFE3] font-sans font-semibold">Community Bulletin</span>
                           </div>
@@ -660,7 +662,7 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
                             triggerHaptic('tap');
                             setExpandedNoticeId(isExpanded ? null : notice.id);
                           }}
-                          className="text-xs font-semibold text-[#171613] dark:text-[#F5EFE3] hover:text-[#C4718E] dark:hover:text-[#E5A4BA] flex items-center gap-1 transition-colors cursor-pointer py-1.5"
+                          className="text-xs font-semibold text-[#171613] dark:text-[#F5EFE3] hover:text-[#9E4B68] dark:hover:text-[#E5A4BA] flex items-center gap-1 transition-colors cursor-pointer py-1.5"
                         >
                           <span>{isExpanded ? 'Collapse Notice' : 'Read Full Notice'}</span>
                           {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -675,7 +677,7 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
                   );
                 })
               ) : (
-                <GlassCard tone="subtle" padding="lg" className="text-center text-xs text-[#82796F] dark:text-[#A89F95]">
+                <GlassCard tone="subtle" padding="lg" className="text-center text-xs text-[#635B52] dark:text-[#A89F95]">
                   No community announcements match your query.
                 </GlassCard>
               )}
@@ -736,7 +738,7 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
 
             {showInteractiveMap && (
               <GlassCard tone="cream" padding="sm" className="flex flex-col gap-2">
-                <div className="flex items-center justify-between text-xs text-[#82796F] dark:text-[#A89F95] px-1 flex-wrap gap-2">
+                <div className="flex items-center justify-between text-xs text-[#635B52] dark:text-[#A89F95] px-1 flex-wrap gap-2">
                   <span className="font-semibold text-[#171613] dark:text-[#F5EFE3]">
                     Campus &amp; Saved Spots Map
                   </span>
@@ -768,7 +770,7 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
                   return (
                     <GlassCard key={landmark.id} tone="subtle" padding="md" className="flex flex-col justify-between gap-3">
                       <div className="flex flex-col gap-1.5">
-                        <div className="flex items-center justify-between gap-2 text-[11px] text-[#82796F] dark:text-[#A89F95]">
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-[#635B52] dark:text-[#A89F95]">
                           <span className="font-semibold text-[#171613] dark:text-[#F5EFE3]">
                             {landmark.isOffCampus ? 'Off-Campus Hub' : 'On-Campus (Obanla)'}
                           </span>
@@ -780,12 +782,12 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
                         </h3>
 
                         {landmark.description && (
-                          <p className="text-xs text-[#82796F] dark:text-[#A89F95] line-clamp-2">{landmark.description}</p>
+                          <p className="text-xs text-[#635B52] dark:text-[#A89F95] line-clamp-2">{landmark.description}</p>
                         )}
                       </div>
 
                       <div className="pt-2.5 border-t border-[#171613]/8 dark:border-[#F5EFE3]/10 flex items-center justify-between text-xs gap-2 flex-wrap">
-                        <div className="flex items-center gap-1 font-mono text-[11px] text-[#82796F] dark:text-[#A89F95] tabular-nums">
+                        <div className="flex items-center gap-1 font-mono text-[11px] text-[#635B52] dark:text-[#A89F95] tabular-nums">
                           <Pin className="w-3 h-3 text-[#D98BA5]" />
                           <span>{landmark.pinnedCount || 0} dispatches</span>
                         </div>
@@ -859,16 +861,16 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
             <GlassCard tone="cream" padding="sm" className="flex flex-wrap items-center justify-between gap-2.5 text-xs">
               <div className="flex items-center gap-3 flex-wrap">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-[#171613] dark:text-[#F5EFE3]">
-                  <Pin className="w-3.5 h-3.5 text-[#C4718E] fill-current" />
+                  <Pin className="w-3.5 h-3.5 text-[#9E4B68] fill-current" />
                   <span>{pinnedCount} Pinned</span>
                 </span>
-                <span className="text-[#82796F] dark:text-[#A89F95]">·</span>
+                <span className="text-[#635B52] dark:text-[#A89F95]">·</span>
                 <span className="inline-flex items-center gap-1.5 font-medium text-[#171613] dark:text-[#F5EFE3]">
                   <Bookmark className="w-3.5 h-3.5 text-[#D98BA5]" />
                   <span>{savedLocations.length} Total Saved</span>
                 </span>
-                <span className="text-[#82796F] dark:text-[#A89F95]">·</span>
-                <span className="inline-flex items-center gap-1.5 text-[#82796F] dark:text-[#A89F95]">
+                <span className="text-[#635B52] dark:text-[#A89F95]">·</span>
+                <span className="inline-flex items-center gap-1.5 text-[#635B52] dark:text-[#A89F95]">
                   <History className="w-3.5 h-3.5" />
                   <span>{searchHistory.length} Recent Searches</span>
                 </span>
@@ -877,7 +879,7 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
               <div className="flex items-center gap-2 flex-wrap">
                 {!isOnline && (
                   <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F6E2E6] dark:bg-[#D98BA5]/20 text-[11px] font-medium text-[#171613] dark:text-[#F5EFE3]">
-                    <CloudOff className="w-3 h-3 text-[#C4718E]" />
+                    <CloudOff className="w-3 h-3 text-[#9E4B68]" />
                     <span>Offline Cache Active</span>
                   </span>
                 )}
@@ -933,7 +935,7 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
             {/* Saved Locations Map Overview */}
             {showSavedMap && savedFilter !== 'history' && savedLocations.length > 0 && (
               <GlassCard tone="cream" padding="sm" className="flex flex-col gap-2">
-                <div className="flex items-center justify-between text-xs text-[#82796F] dark:text-[#A89F95] px-1 flex-wrap gap-2">
+                <div className="flex items-center justify-between text-xs text-[#635B52] dark:text-[#A89F95] px-1 flex-wrap gap-2">
                   <span className="font-semibold text-[#171613] dark:text-[#F5EFE3]">
                     Your Saved &amp; Pinned Map ({savedMapMarkers.length})
                   </span>
@@ -990,20 +992,20 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
                                     </>
                                   ) : (
                                     <>
-                                      <Bookmark className="w-2.5 h-2.5 text-[#C4718E]" />
+                                      <Bookmark className="w-2.5 h-2.5 text-[#9E4B68]" />
                                       <span>Saved</span>
                                     </>
                                   )}
                                 </span>
-                                <span className="text-[#82796F] dark:text-[#A89F95] font-medium">
+                                <span className="text-[#635B52] dark:text-[#A89F95] font-medium">
                                   {item.areaLabel || (item.isOffCampus ? 'Off-Campus' : 'Campus')}
                                 </span>
                                 {item.pendingSync && (
-                                  <span className="text-[10px] font-mono text-[#C4718E]">Pending Sync</span>
+                                  <span className="text-[10px] font-mono text-[#9E4B68] dark:text-[#E5A4BA]">Pending Sync</span>
                                 )}
                               </div>
 
-                              <span className="text-[10px] font-mono text-[#82796F] dark:text-[#A89F95] tabular-nums">
+                              <span className="text-[10px] font-mono text-[#635B52] dark:text-[#A89F95] tabular-nums">
                                 {item.coordinates[0].toFixed(4)}° N, {item.coordinates[1].toFixed(4)}° E
                               </span>
                             </div>
@@ -1011,7 +1013,7 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
                             {isEditing ? (
                               <div className="flex flex-col gap-2 p-2.5 rounded-xl bg-[#FFFCF7]/80 dark:bg-[#23211C] border border-[#171613]/10 dark:border-white/10">
                                 <div className="flex flex-col gap-1">
-                                  <label className="text-[10px] font-mono uppercase text-[#82796F] dark:text-[#A89F95]">
+                                  <label className="text-[10px] font-mono uppercase text-[#635B52] dark:text-[#A89F95]">
                                     Custom Label
                                   </label>
                                   <input
@@ -1024,7 +1026,7 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
                                   />
                                 </div>
                                 <div className="flex flex-col gap-1">
-                                  <label className="text-[10px] font-mono uppercase text-[#82796F] dark:text-[#A89F95]">
+                                  <label className="text-[10px] font-mono uppercase text-[#635B52] dark:text-[#A89F95]">
                                     Personal Note (optional)
                                   </label>
                                   <input
@@ -1061,7 +1063,7 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
                                     {item.displayName}
                                   </h3>
                                   {item.customLabel && item.customLabel !== item.name && (
-                                    <div className="text-[11px] text-[#82796F] dark:text-[#A89F95] mt-0.5">
+                                    <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] mt-0.5">
                                       Spot: {item.name}
                                     </div>
                                   )}
@@ -1074,7 +1076,7 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
                                 )}
 
                                 {(item.address || item.description) && (
-                                  <p className="text-xs text-[#82796F] dark:text-[#A89F95] line-clamp-2">
+                                  <p className="text-xs text-[#635B52] dark:text-[#A89F95] line-clamp-2">
                                     {item.address || item.description}
                                   </p>
                                 )}
@@ -1111,7 +1113,7 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
                                   onClick={() => onFilterFeedByArea(feedTargetArea)}
                                   title="Browse feed posts around this area"
                                 >
-                                  <Filter className="w-3 h-3 text-[#C4718E]" />
+                                  <Filter className="w-3 h-3 text-[#9E4B68]" />
                                   <span>Feed</span>
                                 </GlassButton>
                               )}
@@ -1162,7 +1164,7 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
                                   onClick={() => setConfirmDeleteSavedId(item.id)}
                                   title="Remove saved location"
                                 >
-                                  <Trash2 className="w-3.5 h-3.5 text-[#C4718E]" />
+                                  <Trash2 className="w-3.5 h-3.5 text-[#9E4B68]" />
                                 </GlassButton>
                               )}
                             </div>
@@ -1172,7 +1174,7 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
                     })}
                   </div>
                 ) : (
-                  <GlassCard tone="subtle" padding="lg" className="text-center flex flex-col items-center gap-2.5 text-xs text-[#82796F] dark:text-[#A89F95]">
+                  <GlassCard tone="subtle" padding="lg" className="text-center flex flex-col items-center gap-2.5 text-xs text-[#635B52] dark:text-[#A89F95]">
                     <MapPin className="w-6 h-6 text-[#D98BA5]" />
                     <span className="font-semibold text-[#171613] dark:text-[#F5EFE3]">
                       {savedSearch ? 'No saved locations match your search.' : 'No saved or pinned locations yet.'}
@@ -1181,7 +1183,7 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
                       Save locations when searching on the map, or attach any campus or off-campus spot to a post or chat to automatically keep it here across devices.
                     </p>
                     <GlassButton variant="glass" size="sm" onClick={() => setActiveView('landmarks')}>
-                      <MapPin className="w-3.5 h-3.5 text-[#C4718E]" />
+                      <MapPin className="w-3.5 h-3.5 text-[#9E4B68]" />
                       <span>Browse Campus &amp; Off-Campus Landmarks</span>
                     </GlassButton>
                   </GlassCard>
@@ -1194,7 +1196,7 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
               <GlassCard tone="cream" padding="md" className="flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2">
-                    <History className="w-4 h-4 text-[#C4718E]" />
+                    <History className="w-4 h-4 text-[#9E4B68]" />
                     <h2 className="font-serif text-base font-bold text-[#171613] dark:text-[#F5EFE3]">
                       Recent Location Searches
                     </h2>
@@ -1202,14 +1204,14 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
 
                   {searchHistory.length > 0 && (
                     <GlassButton variant="ghost" size="sm" onClick={() => void clearSearchHistory()}>
-                      <Trash2 className="w-3.5 h-3.5 text-[#C4718E]" />
+                      <Trash2 className="w-3.5 h-3.5 text-[#9E4B68]" />
                       <span>Clear History</span>
                     </GlassButton>
                   )}
                 </div>
 
                 {filteredSearchHistory.length === 0 ? (
-                  <p className="text-xs text-[#82796F] dark:text-[#A89F95] py-2">
+                  <p className="text-xs text-[#635B52] dark:text-[#A89F95] py-2">
                     No recent location searches recorded yet.
                   </p>
                 ) : (
@@ -1249,12 +1251,12 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
                             }}
                             className="flex items-start gap-2.5 text-left min-w-0 flex-1 cursor-pointer"
                           >
-                            <Clock className="w-4 h-4 text-[#82796F] shrink-0 mt-0.5" />
+                            <Clock className="w-4 h-4 text-[#635B52] dark:text-[#A89F95] shrink-0 mt-0.5" />
                             <div className="min-w-0 flex-1">
                               <div className="text-xs font-semibold text-[#171613] dark:text-[#F5EFE3] truncate">
                                 {hist.selectedName || hist.queryText}
                               </div>
-                              <div className="text-[11px] text-[#82796F] dark:text-[#A89F95] truncate">
+                              <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] truncate">
                                 {hist.selectedAddress ||
                                   hist.areaLabel ||
                                   `Query: "${hist.queryText}"`}{' '}
@@ -1298,7 +1300,7 @@ export const UpdatesPage: React.FC<UpdatesPageProps> = ({
                               type="button"
                               onClick={() => void removeSearchHistoryItem(hist.id)}
                               aria-label="Remove search history item"
-                              className="p-2 rounded-lg text-[#82796F] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
+                              className="p-2 rounded-lg text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
                             >
                               <X className="w-3.5 h-3.5" />
                             </button>
