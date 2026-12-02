@@ -21,6 +21,11 @@ import {
   recordRateLimitEvent,
   CURRENT_TERMS_VERSION,
   SESSION_POLICY,
+  PRIVILEGED_SESSION_POLICY,
+  PRIVILEGED_AUTH_LIMITS,
+  REQUIRE_ADMIN_PASSKEY,
+  isPrivilegedRole,
+  getSessionPolicyForRole,
   parseDeviceFromUserAgent,
   recordSecurityEvent,
   computeProgressiveDelayMs,
@@ -477,14 +482,27 @@ export const authService = {
 
     const recentPairFailures = pairShort?.failed_count ?? 0;
     const failureCount24h = Math.max(pairLong?.failed_count ?? 0, ipLongCount);
-    const pairShortBlocked = recentPairFailures >= MAX_FAILED_ATTEMPTS;
+    const targetRoleRow = userId
+      ? (db.prepare('SELECT role FROM users WHERE id = ?').get(userId) as { role?: string } | undefined)
+      : undefined;
+    const isPrivilegedTarget = isPrivilegedRole(targetRoleRow?.role);
+    const maxPairFailures = isPrivilegedTarget ? PRIVILEGED_AUTH_LIMITS.maxFailedAttempts : MAX_FAILED_ATTEMPTS;
+    const pairShortBlocked = recentPairFailures >= maxPairFailures;
 
     let cooldownMs = RATE_LIMIT_WINDOW_MS;
-    if (failureCount24h >= 16) cooldownMs = 180 * 60 * 1000;
-    else if (failureCount24h >= 12) cooldownMs = 60 * 60 * 1000;
-    else if (failureCount24h >= 8) cooldownMs = 30 * 60 * 1000;
+    if (isPrivilegedTarget) {
+      if (failureCount24h >= 12) cooldownMs = 360 * 60 * 1000;
+      else if (failureCount24h >= 8) cooldownMs = 180 * 60 * 1000;
+      else if (failureCount24h >= 5) cooldownMs = 60 * 60 * 1000;
+      else if (failureCount24h >= 3) cooldownMs = 30 * 60 * 1000;
+    } else {
+      if (failureCount24h >= 16) cooldownMs = 180 * 60 * 1000;
+      else if (failureCount24h >= 12) cooldownMs = 60 * 60 * 1000;
+      else if (failureCount24h >= 8) cooldownMs = 30 * 60 * 1000;
+    }
 
-    if (failureCount24h >= 8 && (pairShortBlocked || (pairLong?.failed_count ?? 0) >= 8)) {
+    const escalationThreshold = isPrivilegedTarget ? 5 : 8;
+    if (failureCount24h >= escalationThreshold && (pairShortBlocked || (pairLong?.failed_count ?? 0) >= escalationThreshold)) {
       const latestMs = parseTimestampMs(pairLong?.latest_at);
       if (Number.isFinite(latestMs) && latestMs + cooldownMs > Date.now()) {
         return {
@@ -549,13 +567,25 @@ export const authService = {
         const existing = db
           .prepare('SELECT failed_count FROM account_lockouts WHERE account_key = ?')
           .get(pairKey) as { failed_count: number } | undefined;
+        const targetRoleRow = userId
+          ? (db.prepare('SELECT role FROM users WHERE id = ?').get(userId) as { role?: string } | undefined)
+          : undefined;
+        const isPrivilegedTarget = isPrivilegedRole(targetRoleRow?.role);
+        const maxAttempts = isPrivilegedTarget ? PRIVILEGED_AUTH_LIMITS.maxFailedAttempts : MAX_FAILED_ATTEMPTS;
         const nextCount = (existing?.failed_count ?? 0) + 1;
         let lockedUntil: string | null = null;
-        if (nextCount >= MAX_FAILED_ATTEMPTS) {
+        if (nextCount >= maxAttempts) {
           let cooldownMs = RATE_LIMIT_WINDOW_MS;
-          if (nextCount >= 16) cooldownMs = 180 * 60 * 1000;
-          else if (nextCount >= 12) cooldownMs = 60 * 60 * 1000;
-          else if (nextCount >= 8) cooldownMs = 30 * 60 * 1000;
+          if (isPrivilegedTarget) {
+            if (nextCount >= 12) cooldownMs = 360 * 60 * 1000;
+            else if (nextCount >= 8) cooldownMs = 180 * 60 * 1000;
+            else if (nextCount >= 5) cooldownMs = 60 * 60 * 1000;
+            else cooldownMs = 30 * 60 * 1000;
+          } else {
+            if (nextCount >= 16) cooldownMs = 180 * 60 * 1000;
+            else if (nextCount >= 12) cooldownMs = 60 * 60 * 1000;
+            else if (nextCount >= 8) cooldownMs = 30 * 60 * 1000;
+          }
           lockedUntil = new Date(Date.now() + cooldownMs).toISOString();
         }
         db.prepare(`
@@ -948,14 +978,26 @@ export const authService = {
     if (!verifyPassword(password, userRow.password_hash)) {
       this.recordLoginAttempt(trimmedId, false, ipAddress, userRow.id);
       const updatedRl = this.getLoginRateLimitStatus(trimmedId, ipAddress);
+      const isPriv = isPrivilegedRole(userRow.role);
       recordSecurityEvent({
         userId: userRow.id,
         eventType: 'LOGIN_FAILED',
-        severity: 'warning',
+        severity: isPriv ? 'high' : 'warning',
         identifier: userRow.username || trimmedId,
         ipAddress,
         userAgent,
       });
+      if (isPriv) {
+        recordSecurityEvent({
+          userId: userRow.id,
+          eventType: 'PRIVILEGED_LOGIN_FAILED',
+          severity: updatedRl.recentPairFailures >= 2 ? 'high' : 'warning',
+          identifier: userRow.username || trimmedId,
+          ipAddress,
+          userAgent,
+          details: { role: userRow.role, failureCount24h: updatedRl.failureCount24h },
+        });
+      }
       if (!updatedRl.allowed) {
         recordSecurityEvent({
           userId: userRow.id,
@@ -1010,12 +1052,45 @@ export const authService = {
         recordSecurityEvent({
           userId: userRow.id,
           eventType: 'MFA_VERIFICATION_FAILED',
-          severity: 'warning',
+          severity: 'high',
           identifier: userRow.username || trimmedId,
           ipAddress,
           userAgent,
         });
+        recordSecurityEvent({
+          userId: userRow.id,
+          eventType: 'PRIVILEGED_LOGIN_FAILED',
+          severity: 'high',
+          identifier: userRow.username || trimmedId,
+          ipAddress,
+          userAgent,
+          details: { role: userRow.role, stage: 'mfa' },
+        });
         throw new Error('Invalid 6-digit MFA authenticator code.');
+      }
+    }
+
+    if (userRow.role === 'admin') {
+      const passkeyRow = db
+        .prepare('SELECT COUNT(*) as c FROM webauthn_credentials WHERE user_id = ?')
+        .get(userRow.id) as { c: number } | undefined;
+      const passkeyCount = Number(passkeyRow?.c || 0);
+      if (REQUIRE_ADMIN_PASSKEY && passkeyCount > 0) {
+        const err: any = new Error('Admin passkey authentication is required on this server. Please sign in with your registered passkey.');
+        err.status = 403;
+        err.code = 'PASSKEY_REQUIRED';
+        throw err;
+      }
+      if (passkeyCount === 0) {
+        recordSecurityEvent({
+          userId: userRow.id,
+          eventType: 'ADMIN_PASSKEY_RECOMMENDED',
+          severity: 'warning',
+          identifier: userRow.username || trimmedId,
+          ipAddress,
+          userAgent,
+          details: { reason: 'admin_has_no_passkey_registered' },
+        });
       }
     }
 
@@ -1061,6 +1136,13 @@ export const authService = {
    * - Stores ONLY SHA-256 hashes in SQLite.
    */
   createSession(userId: string, ipAddress?: string, userAgent?: string, authMethod: 'password' | 'passkey' | 'recovery_code' = 'password') {
+    const userRoleRow = db.prepare('SELECT role, username FROM users WHERE id = ?').get(userId) as
+      | { role?: string; username?: string | null }
+      | undefined;
+    const userRole = userRoleRow?.role || 'student';
+    const isPriv = isPrivilegedRole(userRole);
+    const policy = getSessionPolicyForRole(userRole);
+
     const token = crypto.randomBytes(32).toString('hex');
     const tokenHash = hashSessionToken(token);
     const refreshToken = crypto.randomBytes(32).toString('hex');
@@ -1068,9 +1150,9 @@ export const authService = {
     const sessionId = `sess-${crypto.randomBytes(8).toString('hex')}`;
 
     const nowMs = Date.now();
-    const expiresAt = new Date(nowMs + SESSION_POLICY.accessTtlMinutes * 60 * 1000).toISOString();
-    const refreshExpiresAt = new Date(nowMs + SESSION_POLICY.refreshInactivityDays * 24 * 60 * 60 * 1000).toISOString();
-    const maxExpiresAt = new Date(nowMs + SESSION_POLICY.sessionMaxLifetimeDays * 24 * 60 * 60 * 1000).toISOString();
+    const expiresAt = new Date(nowMs + policy.accessTtlMinutes * 60 * 1000).toISOString();
+    const refreshExpiresAt = new Date(nowMs + policy.refreshInactivityDays * 24 * 60 * 60 * 1000).toISOString();
+    const maxExpiresAt = new Date(nowMs + policy.sessionMaxLifetimeDays * 24 * 60 * 60 * 1000).toISOString();
 
     const { deviceName, deviceType } = parseDeviceFromUserAgent(userAgent);
 
@@ -1091,8 +1173,8 @@ export const authService = {
       last_active_at: string | null;
     }>;
 
-    if (existingActive.length >= SESSION_POLICY.maxActiveDevices) {
-      const overflowCount = existingActive.length - SESSION_POLICY.maxActiveDevices + 1;
+    if (existingActive.length >= policy.maxActiveDevices) {
+      const overflowCount = existingActive.length - policy.maxActiveDevices + 1;
       const toEvict = existingActive.slice(0, overflowCount);
       for (const oldSess of toEvict) {
         db.prepare(`
@@ -1105,12 +1187,12 @@ export const authService = {
       recordSecurityEvent({
         userId,
         eventType: 'DEVICE_LIMIT_EVICTION',
-        severity: 'info',
+        severity: isPriv ? 'warning' : 'info',
         ipAddress,
         userAgent,
         deviceName,
         details: {
-          maxActiveDevices: SESSION_POLICY.maxActiveDevices,
+          maxActiveDevices: policy.maxActiveDevices,
           evictedCount: toEvict.length,
           evictedDevices: toEvict.map((s) => s.device_name || 'Unknown Device'),
         },
@@ -1155,7 +1237,7 @@ export const authService = {
       recordSecurityEvent({
         userId,
         eventType: isSuspicious ? 'SUSPICIOUS_LOGIN' : 'NEW_DEVICE_LOGIN',
-        severity: isSuspicious ? 'warning' : 'info',
+        severity: isSuspicious || isPriv ? 'warning' : 'info',
         ipAddress,
         userAgent,
         deviceName,
@@ -1166,6 +1248,19 @@ export const authService = {
         'New Device Sign-In Detected',
         `Your account was accessed from ${deviceName}. Review active devices in Settings → Devices & Sessions if this wasn't you.`
       );
+    }
+
+    if (isPriv && (!hasPriorSessions || !seenExactDevice || isSuspicious)) {
+      recordSecurityEvent({
+        userId,
+        eventType: 'PRIVILEGED_NEW_DEVICE_LOGIN',
+        severity: isSuspicious ? 'high' : 'warning',
+        identifier: userRoleRow?.username || undefined,
+        ipAddress,
+        userAgent,
+        deviceName,
+        details: { role: userRole, deviceType, newDevice: !seenExactDevice, newIp: !seenIp, firstSession: !hasPriorSessions },
+      });
     }
 
     return {
@@ -1235,9 +1330,34 @@ export const authService = {
       throw new Error('This account has been suspended by moderation.');
     }
 
+    const policy = getSessionPolicyForRole(row.role);
     const nowMs = Date.now();
+    if (isPrivilegedRole(row.role)) {
+      const lastActiveMs = parseTimestampMs(row.last_active_at || row.created_at);
+      const idleLimitMs = PRIVILEGED_SESSION_POLICY.idleTimeoutMinutes * 60 * 1000;
+      if (Number.isFinite(lastActiveMs) && lastActiveMs > 0 && nowMs - lastActiveMs > idleLimitMs) {
+        db.prepare(`
+          UPDATE sessions
+          SET revoked_at = CURRENT_TIMESTAMP,
+              revoked_reason = 'privileged_idle_timeout'
+          WHERE token = ?
+        `).run(row.token);
+        recordSecurityEvent({
+          userId: row.user_id,
+          eventType: 'PRIVILEGED_SESSION_IDLE_TIMEOUT',
+          severity: 'warning',
+          identifier: row.username,
+          ipAddress,
+          userAgent,
+          deviceName: row.device_name,
+          details: { idleTimeoutMinutes: PRIVILEGED_SESSION_POLICY.idleTimeoutMinutes },
+        });
+        throw new Error('Privileged session expired due to inactivity. Please sign in again.');
+      }
+    }
+
     const refreshExpMs = parseTimestampMs(row.refresh_expires_at || row.expires_at);
-    const maxExpMs = row.max_expires_at ? parseTimestampMs(row.max_expires_at) : nowMs + SESSION_POLICY.sessionMaxLifetimeDays * 86400000;
+    const maxExpMs = row.max_expires_at ? parseTimestampMs(row.max_expires_at) : nowMs + policy.sessionMaxLifetimeDays * 86400000;
 
     if ((Number.isFinite(refreshExpMs) && refreshExpMs <= nowMs) || (Number.isFinite(maxExpMs) && maxExpMs <= nowMs)) {
       db.prepare(`
@@ -1255,9 +1375,9 @@ export const authService = {
     const newRefreshHash = hashSessionToken(newRefreshToken);
 
     const newAccessExpiresAt = new Date(
-      Math.min(maxExpMs, nowMs + SESSION_POLICY.accessTtlMinutes * 60 * 1000)
+      Math.min(maxExpMs, nowMs + policy.accessTtlMinutes * 60 * 1000)
     ).toISOString();
-    const nextRefreshTargetMs = nowMs + SESSION_POLICY.refreshInactivityDays * 24 * 60 * 60 * 1000;
+    const nextRefreshTargetMs = nowMs + policy.refreshInactivityDays * 24 * 60 * 60 * 1000;
     const newRefreshExpiresAt = new Date(Math.min(maxExpMs, nextRefreshTargetMs)).toISOString();
     const maxExpiresAtIso = new Date(maxExpMs).toISOString();
 
@@ -1323,7 +1443,7 @@ export const authService = {
     const tokenHash = hashSessionToken(token);
 
     const row = db.prepare(`
-      SELECT s.token, s.expires_at, s.max_expires_at, s.revoked_at,
+      SELECT s.token, s.expires_at, s.max_expires_at, s.revoked_at, s.last_active_at, s.created_at,
              u.id, u.matric_number, u.username, u.role, u.status, u.accepted_terms_version, u.last_reauthenticated_at
       FROM sessions s
       JOIN users u ON u.id = s.user_id
@@ -1339,6 +1459,17 @@ export const authService = {
 
     if ((Number.isFinite(accessExpMs) && accessExpMs <= nowMs) || (Number.isFinite(maxExpMs) && maxExpMs <= nowMs)) {
       return null;
+    }
+
+    if (isPrivilegedRole(row.role)) {
+      const lastActiveMs = parseTimestampMs(row.last_active_at || row.created_at);
+      if (
+        Number.isFinite(lastActiveMs) &&
+        lastActiveMs > 0 &&
+        nowMs - lastActiveMs > PRIVILEGED_SESSION_POLICY.idleTimeoutMinutes * 60 * 1000
+      ) {
+        return null;
+      }
     }
 
     if (row.status === 'suspended') {
@@ -1491,15 +1622,27 @@ export const authService = {
 
   reauthenticate(userId: string, password: string, ipAddress?: string) {
     const bucketKey = `reauth:${userId}`;
-    if (!checkRateLimit(bucketKey, MAX_FAILED_ATTEMPTS, RATE_LIMIT_WINDOW_MS, ipAddress)) {
+    const row = db.prepare('SELECT id, username, role, password_hash FROM users WHERE id = ?').get(userId) as
+      | { id: string; username: string | null; role: string; password_hash: string }
+      | undefined;
+    const isPriv = isPrivilegedRole(row?.role);
+    const maxAttempts = isPriv ? PRIVILEGED_AUTH_LIMITS.maxReauthAttempts : MAX_FAILED_ATTEMPTS;
+    if (!checkRateLimit(bucketKey, maxAttempts, RATE_LIMIT_WINDOW_MS, ipAddress)) {
       throw new AuthRateLimitError('Too many failed re-authentication attempts. Try again in 15 minutes.', 900);
     }
 
-    const row = db.prepare('SELECT id, password_hash FROM users WHERE id = ?').get(userId) as
-      | { id: string; password_hash: string }
-      | undefined;
     if (!row || !password || typeof password !== 'string' || password.length > 128 || !verifyPassword(password, row.password_hash)) {
       recordRateLimitEvent(bucketKey, false, ipAddress);
+      if (row && isPriv) {
+        recordSecurityEvent({
+          userId: row.id,
+          eventType: 'PRIVILEGED_REAUTH_FAILED',
+          severity: 'high',
+          identifier: row.username,
+          ipAddress,
+          details: { role: row.role },
+        });
+      }
       throw new Error('Incorrect password.');
     }
 
@@ -1763,6 +1906,13 @@ export const authService = {
       MFA_ENABLED: 'Authenticator 2FA enabled',
       MFA_DISABLED: 'Authenticator 2FA disabled',
       ACCOUNT_LOCKED: 'Temporary sign-in protection triggered',
+      PRIVILEGED_LOGIN_FAILED: 'Failed privileged sign-in attempt',
+      PRIVILEGED_NEW_DEVICE_LOGIN: 'Privileged sign-in on new device',
+      PRIVILEGED_SESSION_IDLE_TIMEOUT: 'Privileged session closed after idle timeout',
+      PRIVILEGED_REAUTH_FAILED: 'Failed privileged identity re-check',
+      PRIVILEGED_USER_CREATED: 'Privileged account created via CLI',
+      PRIVILEGED_USER_PROMOTED: 'Account promoted to privileged role',
+      ADMIN_PASSKEY_RECOMMENDED: 'Admin passkey enrollment recommended',
     };
 
     return rows.map((row) => {
@@ -1863,14 +2013,31 @@ export const authService = {
       });
       throw new AuthRateLimitError('Too many recovery attempts from this network. Please wait 15 minutes before trying again.', 900);
     }
-    if (!checkRateLimit(pairBucket, MAX_RECOVERY_ATTEMPTS_PER_15M, RATE_LIMIT_WINDOW_MS, ipAddress)) {
+    const user = db.prepare(`
+      SELECT u.id, u.username, u.role, u.status, pr.handle
+      FROM users u
+      LEFT JOIN user_profiles pr ON pr.user_id = u.id
+      WHERE LOWER(COALESCE(u.username, '')) = ?
+         OR LOWER(COALESCE(pr.handle, '')) = ?
+      LIMIT 1
+    `).get(normalizedHandle, normalizedHandle) as
+      | { id: string; username: string | null; role: string; status: string; handle: string | null }
+      | undefined;
+
+    const targetIsPrivileged = Boolean(user && isPrivilegedRole(user.role));
+    const pairRecoveryLimit = targetIsPrivileged
+      ? PRIVILEGED_AUTH_LIMITS.maxRecoveryAttemptsPer15m
+      : MAX_RECOVERY_ATTEMPTS_PER_15M;
+
+    if (!checkRateLimit(pairBucket, pairRecoveryLimit, RATE_LIMIT_WINDOW_MS, ipAddress)) {
       recordSecurityEvent({
-        eventType: 'RECOVERY_RATE_LIMITED',
-        severity: 'warning',
+        userId: user?.id,
+        eventType: targetIsPrivileged ? 'PRIVILEGED_RECOVERY_FAILED' : 'RECOVERY_RATE_LIMITED',
+        severity: targetIsPrivileged ? 'high' : 'warning',
         identifier: normalizedHandle,
         ipAddress,
         userAgent: input.userAgent,
-        details: { scope: 'account_pair' },
+        details: { scope: 'account_pair', role: user?.role || 'unknown' },
       });
       throw new AuthRateLimitError('Too many failed recovery attempts. Please wait 15 minutes before trying again.', 900);
     }
@@ -1885,16 +2052,6 @@ export const authService = {
     }
 
     const normalizedCode = normalizeRecoveryCode(rawCode);
-    const user = db.prepare(`
-      SELECT u.id, u.username, u.status, pr.handle
-      FROM users u
-      LEFT JOIN user_profiles pr ON pr.user_id = u.id
-      WHERE LOWER(COALESCE(u.username, '')) = ?
-         OR LOWER(COALESCE(pr.handle, '')) = ?
-      LIMIT 1
-    `).get(normalizedHandle, normalizedHandle) as
-      | { id: string; username: string | null; status: string; handle: string | null }
-      | undefined;
 
     if (!user || !normalizedCode || normalizedCode.length < 8) {
       equalizeRecoveryTiming(normalizedCode);
@@ -1902,11 +2059,13 @@ export const authService = {
       recordRateLimitEvent(ipBucket, false, ipAddress);
       recordRateLimitEvent(pairBucket, false, ipAddress);
       recordSecurityEvent({
-        eventType: 'RECOVERY_CODE_FAILED',
-        severity: 'warning',
+        userId: user?.id,
+        eventType: targetIsPrivileged ? 'PRIVILEGED_RECOVERY_FAILED' : 'RECOVERY_CODE_FAILED',
+        severity: targetIsPrivileged ? 'high' : 'warning',
         identifier: normalizedHandle,
         ipAddress,
         userAgent: input.userAgent,
+        details: user ? { role: user.role } : undefined,
       });
       throw new Error(GENERIC_RECOVERY_ERROR);
     }
@@ -1939,11 +2098,12 @@ export const authService = {
       recordRateLimitEvent(pairBucket, false, ipAddress);
       recordSecurityEvent({
         userId: user.id,
-        eventType: 'RECOVERY_CODE_FAILED',
-        severity: 'warning',
+        eventType: targetIsPrivileged ? 'PRIVILEGED_RECOVERY_FAILED' : 'RECOVERY_CODE_FAILED',
+        severity: targetIsPrivileged ? 'high' : 'warning',
         identifier: user.username || normalizedHandle,
         ipAddress,
         userAgent: input.userAgent,
+        details: { role: user.role },
       });
       throw new Error(GENERIC_RECOVERY_ERROR);
     }

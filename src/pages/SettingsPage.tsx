@@ -1790,7 +1790,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </div>
 
               <p className="text-xs text-[#171613]/85 dark:text-[#F5EFE3]/85 leading-relaxed">
-                This action is irreversible. Enter your current password and type <code className="font-mono font-bold">PERMANENTLY_DELETE</code> to erase your profile, content, sessions, and place a SHA-256 deletion tombstone.
+                This action is irreversible. Type <code className="font-mono font-bold">PERMANENTLY_DELETE</code> and confirm with your current password or a registered passkey to erase your profile, content, sessions, and place a SHA-256 deletion tombstone.
               </p>
 
               {deleteError && (
@@ -1839,6 +1839,38 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   {isDeletingAccount ? 'Erasing Records...' : 'Permanently Delete'}
                 </GlassButton>
               </div>
+
+              {passkeys.length > 0 && webauthnSupported && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <span className="text-[11px] text-[#635B52] dark:text-[#A89F95]">
+                    Or verify identity with your device passkey instead of typing your password:
+                  </span>
+                  <GlassButton
+                    type="button"
+                    variant="glass"
+                    size="sm"
+                    disabled={deleteConfirmationInput.trim() !== 'PERMANENTLY_DELETE' || isDeletingAccount}
+                    onClick={async () => {
+                      if (deleteConfirmationInput.trim() !== 'PERMANENTLY_DELETE') return;
+                      setIsDeletingAccount(true);
+                      setDeleteError(null);
+                      try {
+                        const opts = await api.getPasskeyReauthOptions();
+                        const assertion = await startAuthentication({ optionsJSON: opts });
+                        await api.verifyPasskeyReauth(assertion);
+                        await api.deleteAccountPermanently('User self-service deletion via Settings (Passkey verified)');
+                        if (onLogout) onLogout();
+                      } catch (e: any) {
+                        setDeleteError(formatPasskeyError(e, 'Passkey verification failed.'));
+                        setIsDeletingAccount(false);
+                      }
+                    }}
+                  >
+                    <Fingerprint className="w-3.5 h-3.5" />
+                    <span>Verify Passkey &amp; Delete</span>
+                  </GlassButton>
+                </div>
+              )}
             </div>
           </GlassCard>
         )}

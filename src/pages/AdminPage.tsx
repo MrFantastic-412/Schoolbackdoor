@@ -276,6 +276,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     canRestrictUsers: true,
     maxRestrictionHours: 72,
     canReviewCommunities: true,
+    canManageGroups: false,
     canEscalate: true,
   });
 
@@ -780,6 +781,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               canRestrictUsers: assignModForm.canRestrictUsers,
               maxRestrictionHours: assignModForm.maxRestrictionHours,
               canReviewCommunities: assignModForm.canReviewCommunities,
+              canManageGroups: assignModForm.canManageGroups,
               canEscalate: assignModForm.canEscalate,
             },
           }
@@ -795,6 +797,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               canRestrictUsers: assignModForm.canRestrictUsers,
               maxRestrictionHours: assignModForm.maxRestrictionHours,
               canReviewCommunities: assignModForm.canReviewCommunities,
+              canManageGroups: assignModForm.canManageGroups,
               canEscalate: assignModForm.canEscalate,
             },
           };
@@ -1239,6 +1242,27 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </GlassCard>
               </div>
 
+              {security && (security.adminPasskeysCount ?? 0) === 0 && (
+                <GlassCard tone="pink" padding="md" className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                  <div className="flex items-start gap-2.5">
+                    <Fingerprint className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0 mt-0.5" />
+                    <div>
+                      <div className="font-serif font-bold text-sm text-[#171613] dark:text-[#F5EFE3]">
+                        Admin Passkey Strongly Recommended
+                      </div>
+                      <p className="text-[#635B52] dark:text-[#A89F95] mt-0.5">
+                        Enroll a hardware/biometric passkey on this Admin account to protect high-privilege sign-ins and sensitive re-authentication.
+                      </p>
+                    </div>
+                  </div>
+                  {onNavigateToTab && (
+                    <GlassButton variant="black" size="sm" onClick={() => onNavigateToTab('settings')} className="shrink-0">
+                      Enroll Passkey in Settings
+                    </GlassButton>
+                  )}
+                </GlassCard>
+              )}
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <GlassCard tone="cream" padding="md" className="space-y-2 text-xs">
                   <div className="font-serif font-bold text-sm text-[#171613] dark:text-[#F5EFE3]">Moderation &amp; Safety Queue</div>
@@ -1262,13 +1286,20 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
                 <GlassCard tone="cream" padding="md" className="space-y-2.5 text-xs">
                   <div className="font-serif font-bold text-sm text-[#171613] dark:text-[#F5EFE3]">Quick Admin Controls</div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSection('users')}
+                      className="p-2.5 rounded-xl border border-[#171613]/10 dark:border-white/10 bg-[#FFFCF7]/80 dark:bg-white/5 hover:bg-[#F6E2E6]/60 dark:hover:bg-[#D98BA5]/20 text-left font-medium text-[#171613] dark:text-[#F5EFE3] cursor-pointer"
+                    >
+                      Users &amp; Roles
+                    </button>
                     <button
                       type="button"
                       onClick={() => setSection('posts')}
                       className="p-2.5 rounded-xl border border-[#171613]/10 dark:border-white/10 bg-[#FFFCF7]/80 dark:bg-white/5 hover:bg-[#F6E2E6]/60 dark:hover:bg-[#D98BA5]/20 text-left font-medium text-[#171613] dark:text-[#F5EFE3] cursor-pointer"
                     >
-                      Publish Official Notice
+                      Publish Notice
                     </button>
                     <button
                       type="button"
@@ -1282,7 +1313,17 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       onClick={() => setSection('analytics')}
                       className="p-2.5 rounded-xl border border-[#171613]/10 dark:border-white/10 bg-[#FFFCF7]/80 dark:bg-white/5 hover:bg-[#F6E2E6]/60 dark:hover:bg-[#D98BA5]/20 text-left font-medium text-[#171613] dark:text-[#F5EFE3] cursor-pointer"
                     >
-                      Full Analytics &amp; CSV
+                      Analytics &amp; CSV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingsSubTab('security');
+                        setSection('settings');
+                      }}
+                      className="p-2.5 rounded-xl border border-[#171613]/10 dark:border-white/10 bg-[#FFFCF7]/80 dark:bg-white/5 hover:bg-[#F6E2E6]/60 dark:hover:bg-[#D98BA5]/20 text-left font-medium text-[#171613] dark:text-[#F5EFE3] cursor-pointer"
+                    >
+                      Security Logs
                     </button>
                     <button
                       type="button"
@@ -1292,6 +1333,163 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       Ad Campaigns ({advertisements.length})
                     </button>
                   </div>
+                </GlassCard>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
+                <GlassCard tone="cream" padding="md" className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-serif font-bold text-sm text-[#171613] dark:text-[#F5EFE3]">Open Reports</div>
+                    <button
+                      type="button"
+                      onClick={() => setSection('reports')}
+                      className="text-[11px] font-semibold text-[#9E4B68] dark:text-[#E5A4BA] hover:underline cursor-pointer"
+                    >
+                      View Queue
+                    </button>
+                  </div>
+                  {reports.filter((r) => r.status === 'pending').slice(0, 5).length === 0 ? (
+                    <p className="text-[#635B52] dark:text-[#A89F95] py-2">No open reports pending review.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {reports
+                        .filter((r) => r.status === 'pending')
+                        .slice(0, 5)
+                        .map((r) => (
+                          <div key={r.id} className="p-2.5 rounded-xl border border-[#171613]/10 dark:border-white/10 bg-[#FFFCF7]/75 dark:bg-white/5 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono font-semibold text-[11px] uppercase text-[#171613] dark:text-[#F5EFE3] truncate">
+                                {r.target_type} · {r.reason}
+                              </span>
+                              {r.escalated_to_admin && (
+                                <span className="text-[10px] font-semibold text-[#9E4B68] shrink-0">Escalated</span>
+                              )}
+                            </div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-[10px] text-[#635B52] dark:text-[#A89F95] truncate">
+                                {r.reporter_handle || r.reporter_id}
+                              </span>
+                              <div className="flex gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    try {
+                                      await api.updateAdminReport(r.id, 'resolved', 'Resolved from Overview');
+                                      showFeedback('Report resolved.');
+                                      await loadAll();
+                                    } catch (err: any) {
+                                      showFeedback(err?.message || 'Failed to resolve report.', true);
+                                    }
+                                  }}
+                                  className="px-2 py-0.5 rounded-md bg-[#D98BA5] text-[#171613] font-semibold text-[10px] cursor-pointer"
+                                >
+                                  Resolve
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    try {
+                                      await api.updateAdminReport(r.id, 'dismissed', 'Dismissed from Overview');
+                                      showFeedback('Report dismissed.');
+                                      await loadAll();
+                                    } catch (err: any) {
+                                      showFeedback(err?.message || 'Failed to dismiss report.', true);
+                                    }
+                                  }}
+                                  className="px-2 py-0.5 rounded-md border border-[#171613]/15 dark:border-white/15 text-[10px] cursor-pointer"
+                                >
+                                  Dismiss
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </GlassCard>
+
+                <GlassCard tone="cream" padding="md" className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-serif font-bold text-sm text-[#171613] dark:text-[#F5EFE3]">Recent Registrations</div>
+                    <button
+                      type="button"
+                      onClick={() => setSection('users')}
+                      className="text-[11px] font-semibold text-[#9E4B68] dark:text-[#E5A4BA] hover:underline cursor-pointer"
+                    >
+                      All Users
+                    </button>
+                  </div>
+                  {users.length === 0 ? (
+                    <p className="text-[#635B52] dark:text-[#A89F95] py-2">No accounts registered yet.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {[...users]
+                        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+                        .slice(0, 5)
+                        .map((u) => (
+                          <div key={u.id} className="p-2.5 rounded-xl border border-[#171613]/10 dark:border-white/10 bg-[#FFFCF7]/75 dark:bg-white/5 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-semibold text-[#171613] dark:text-[#F5EFE3] truncate">
+                                {u.name} <span className="font-mono text-[10px] text-[#9E4B68]">{u.handle}</span>
+                              </div>
+                              <div className="font-mono text-[10px] text-[#635B52] dark:text-[#A89F95] uppercase">
+                                {u.role} · {u.status}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setSection('users')}
+                              className="px-2 py-1 rounded-md border border-[#171613]/15 dark:border-white/15 text-[10px] font-medium shrink-0 cursor-pointer"
+                            >
+                              Manage
+                            </button>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </GlassCard>
+
+                <GlassCard tone="cream" padding="md" className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-serif font-bold text-sm text-[#171613] dark:text-[#F5EFE3]">Recent Security Events</div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingsSubTab('security');
+                        setSection('settings');
+                      }}
+                      className="text-[11px] font-semibold text-[#9E4B68] dark:text-[#E5A4BA] hover:underline cursor-pointer"
+                    >
+                      Full Logs
+                    </button>
+                  </div>
+                  {securityEvents.length === 0 ? (
+                    <p className="text-[#635B52] dark:text-[#A89F95] py-2">No recent security events.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {securityEvents.slice(0, 5).map((ev) => (
+                        <div key={ev.id} className="p-2.5 rounded-xl border border-[#171613]/10 dark:border-white/10 bg-[#FFFCF7]/75 dark:bg-white/5 space-y-0.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono font-semibold text-[11px] text-[#171613] dark:text-[#F5EFE3] truncate">
+                              {ev.eventType}
+                            </span>
+                            <span
+                              className={`font-mono text-[10px] uppercase shrink-0 ${
+                                ev.severity === 'critical' || ev.severity === 'high'
+                                  ? 'text-[#9E4B68] font-bold'
+                                  : 'text-[#635B52] dark:text-[#A89F95]'
+                              }`}
+                            >
+                              {ev.severity}
+                            </span>
+                          </div>
+                          <div className="font-mono text-[10px] text-[#635B52] dark:text-[#A89F95] truncate">
+                            {ev.handle || ev.identifier || 'system'} · {new Date(ev.createdAt).toLocaleString()}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </GlassCard>
               </div>
             </div>
@@ -2188,7 +2386,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
                       {(
                         [
                           ['canReviewReports', 'Review Reports'],
@@ -2196,6 +2394,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           ['canWarnUsers', 'Warn Users'],
                           ['canRestrictUsers', 'Restrict Users'],
                           ['canReviewCommunities', 'Communities'],
+                          ['canManageGroups', 'Manage Groups'],
                           ['canEscalate', 'Escalate Admin'],
                         ] as const
                       ).map(([permKey, label]) => {
@@ -3076,13 +3275,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <button
                         type="button"
                         onClick={async () => {
-                          try {
+                          await executeWithReauth(`Toggle feature "${f.name}"`, async () => {
                             await api.adminUpdateFeature(f.key, { enabled: !f.enabled });
                             await loadAll();
                             await syncPublicConfig();
-                          } catch (err: any) {
-                            showFeedback(err?.message || 'Failed to toggle feature.', true);
-                          }
+                          });
                         }}
                         className={`py-1.5 px-2 rounded-xl font-medium border cursor-pointer ${
                           f.enabled ? 'bg-[#D98BA5] text-[#171613] font-semibold' : 'bg-[#171613] text-[#F5EFE3]'
@@ -3093,13 +3290,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <button
                         type="button"
                         onClick={async () => {
-                          try {
+                          await executeWithReauth(`Change nav visibility for "${f.name}"`, async () => {
                             await api.adminUpdateFeature(f.key, { visibleInNav: !f.visibleInNav });
                             await loadAll();
                             await syncPublicConfig();
-                          } catch (err: any) {
-                            showFeedback(err?.message || 'Failed to update nav visibility.', true);
-                          }
+                          });
                         }}
                         className="py-1.5 px-2 rounded-xl border border-[#171613]/15 dark:border-white/15 cursor-pointer"
                       >
@@ -3108,13 +3303,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <button
                         type="button"
                         onClick={async () => {
-                          try {
+                          await executeWithReauth(`Toggle maintenance mode for "${f.name}"`, async () => {
                             await api.adminUpdateFeature(f.key, { maintenanceMode: !f.maintenanceMode });
                             await loadAll();
                             await syncPublicConfig();
-                          } catch (err: any) {
-                            showFeedback(err?.message || 'Failed to toggle maintenance mode.', true);
-                          }
+                          });
                         }}
                         className="py-1.5 px-2 rounded-xl border border-[#171613]/15 dark:border-white/15 cursor-pointer"
                       >
@@ -3141,14 +3334,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                 showFeedback('Invalid JSON format in limits configuration.', true);
                                 return;
                               }
-                              try {
+                              await executeWithReauth(`Save limits for "${f.key}"`, async () => {
                                 await api.adminUpdateFeature(f.key, { limits: parsed });
                                 setEditingLimitsKey(null);
                                 showFeedback(`Saved limits for ${f.key}.`);
                                 await loadAll();
-                              } catch (err: any) {
-                                showFeedback(err?.message || 'Failed to update feature limits.', true);
-                              }
+                              });
                             }}
                           >
                             Save Limits
@@ -3283,9 +3474,23 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     </strong>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-[#635B52] dark:text-[#A89F95]">Session Policy</span>
+                    <span className="text-[#635B52] dark:text-[#A89F95]">Standard Session Policy</span>
                     <strong className="font-mono text-[11px]">
                       {security?.accessTtlMinutes ?? 15}m · {security?.sessionTtlDays ?? 30}d · {security?.sessionMaxLifetimeDays ?? 90}d · {security?.maxActiveDevices ?? 5} dev
+                    </strong>
+                  </div>
+                  {security?.privilegedPolicy && (
+                    <div className="flex justify-between">
+                      <span className="text-[#635B52] dark:text-[#A89F95]">Privileged Policy (Admin/Mod)</span>
+                      <strong className="font-mono text-[11px] text-[#9E4B68]">
+                        {security.privilegedPolicy.accessTtlMinutes}m access · {security.privilegedPolicy.idleTimeoutMinutes}m idle · {security.privilegedPolicy.sessionMaxLifetimeDays}d max · {security.privilegedPolicy.maxActiveDevices} dev
+                      </strong>
+                    </div>
+                  )}
+                  <div className="flex justify-between">
+                    <span className="text-[#635B52] dark:text-[#A89F95]">Admin Passkeys Enrolled</span>
+                    <strong className="font-mono text-[11px]">
+                      {security?.adminPasskeysCount ?? 0} {(security?.adminPasskeysCount ?? 0) === 0 ? '(Recommended)' : security?.passkeyRequired ? '(Required)' : '(Active)'}
                     </strong>
                   </div>
                   <div className="flex justify-between">
@@ -3645,6 +3850,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 ['canWarnUsers', 'Issue Warnings'],
                 ['canRestrictUsers', 'Temp Restrictions'],
                 ['canReviewCommunities', 'Community Safety'],
+                ['canManageGroups', 'Manage Groups'],
                 ['canEscalate', 'Escalate to Admin'],
               ] as const
             ).map(([key, label]) => (
@@ -3907,16 +4113,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         <form
           onSubmit={async (e) => {
             e.preventDefault();
-            try {
+            await executeWithReauth(`Register feature flag "${newFeatureForm.key}"`, async () => {
               await api.adminRegisterFeature(newFeatureForm);
               showFeedback(`Registered feature flag "${newFeatureForm.key}".`);
               setShowAddFeatureModal(false);
               setNewFeatureForm({ key: '', name: '', description: '', category: 'discovery' });
               await loadAll();
               await syncPublicConfig();
-            } catch (err: any) {
-              showFeedback(err?.message || 'Failed to register feature flag.', true);
-            }
+            });
           }}
           className="p-5 space-y-3 text-xs"
         >

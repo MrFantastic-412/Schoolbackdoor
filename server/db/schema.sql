@@ -675,6 +675,7 @@ CREATE TABLE IF NOT EXISTS moderator_permissions (
   can_restrict_users INTEGER NOT NULL DEFAULT 1,
   max_restriction_hours INTEGER NOT NULL DEFAULT 72,
   can_review_communities INTEGER NOT NULL DEFAULT 1,
+  can_manage_groups INTEGER NOT NULL DEFAULT 0,
   can_escalate INTEGER NOT NULL DEFAULT 1,
   assigned_areas_json TEXT NOT NULL DEFAULT '[]',
   notes TEXT,

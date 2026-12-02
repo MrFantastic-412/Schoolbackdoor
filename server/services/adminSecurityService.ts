@@ -93,6 +93,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, string[]> = {
     'users:warn',
     'users:restrict',
     'communities:review',
+    'groups:manage',
     'reports:escalate',
   ],
   staff: ['announcements:create'],
@@ -128,6 +129,34 @@ export const adminSecurityService = {
       validAdminId = fallbackStaff?.id || 'u-admin';
     }
 
+    const cleanMetadata: Record<string, unknown> = {
+      originalActor: adminId,
+      ip: ipAddress || 'local',
+      utcTimestamp: new Date().toISOString(),
+    };
+    if (metadata && typeof metadata === 'object' && !Array.isArray(metadata)) {
+      for (const [k, v] of Object.entries(metadata)) {
+        const lk = k.toLowerCase();
+        if (
+          lk.includes('password') ||
+          lk.includes('token') ||
+          lk.includes('secret') ||
+          lk.includes('code') ||
+          lk.includes('otp') ||
+          lk.includes('hash') ||
+          lk.includes('salt') ||
+          lk.includes('cookie') ||
+          lk.includes('auth') ||
+          lk.includes('reset') ||
+          lk.includes('verif') ||
+          lk.includes('private')
+        ) {
+          continue;
+        }
+        cleanMetadata[k] = v;
+      }
+    }
+
     const id = `audit-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
     db.prepare(`
       INSERT INTO admin_audit_logs (id, admin_id, action, target_type, target_id, metadata_json)
@@ -138,7 +167,7 @@ export const adminSecurityService = {
       action,
       targetType,
       targetId,
-      metadata ? JSON.stringify({ ...metadata, originalActor: adminId, ip: ipAddress || 'local' }) : null
+      JSON.stringify(cleanMetadata)
     );
     return id;
   },
@@ -489,12 +518,20 @@ export const adminSecurityService = {
     const targetUser = db.prepare('SELECT id, role, status FROM users WHERE id = ?').get(userId) as any;
     if (!targetUser) throw new Error('User not found.');
 
-    // Prevent self-suspension or suspension of an Admin account by non-Admin
+    // Prevent self-suspension, non-Admin suspension of Admins, or suspending the last remaining active Admin
     if (targetUser.id === adminId) {
       throw new Error('Forbidden. Administrators cannot suspend their own active account.');
     }
     if (targetUser.role === 'admin' && adminRole !== 'admin') {
       throw new Error('Forbidden. Only an Admin can manage Admin accounts.');
+    }
+    if (targetUser.role === 'admin') {
+      const otherAdmins = (
+        db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'admin' AND status = 'active' AND id != ?").get(userId) as any
+      )?.c || 0;
+      if (otherAdmins < 1) {
+        throw new Error('Forbidden. The last remaining active Admin account cannot be suspended.');
+      }
     }
 
     const suspendedUntil = new Date(Date.now() + parsedDays * 24 * 60 * 60 * 1000).toISOString();
@@ -744,8 +781,8 @@ export const adminSecurityService = {
       db.prepare(`
         INSERT OR IGNORE INTO moderator_permissions (
           user_id, assigned_by, can_review_reports, can_hide_content, can_warn_users,
-          can_restrict_users, max_restriction_hours, can_review_communities, can_escalate
-        ) VALUES (?, ?, 1, 1, 1, 1, 72, 1, 1)
+          can_restrict_users, max_restriction_hours, can_review_communities, can_manage_groups, can_escalate
+        ) VALUES (?, ?, 1, 1, 1, 1, 72, 1, 0, 1)
       `).run(targetUserId, adminId);
     } else {
       db.prepare('DELETE FROM moderator_permissions WHERE user_id = ?').run(targetUserId);
@@ -863,6 +900,14 @@ export const adminSecurityService = {
 
     if (user.role === 'admin' && authorizedActorId !== targetUserId) {
       throw new Error('Forbidden. Admin accounts cannot be deleted by other accounts without self-confirmation.');
+    }
+    if (user.role === 'admin') {
+      const otherAdmins = (
+        db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'admin' AND status = 'active' AND id != ?").get(targetUserId) as any
+      )?.c || 0;
+      if (otherAdmins < 1) {
+        throw new Error('Forbidden. The last remaining active Admin account cannot be deleted.');
+      }
     }
 
     const reqId = `delreq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;

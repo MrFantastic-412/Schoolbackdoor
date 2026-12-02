@@ -17,6 +17,7 @@ import {
   checkRateLimit,
   hashPassword,
   hashSessionToken,
+  isPrivilegedRole,
   parseDeviceFromUserAgent,
   recordRateLimitEvent,
   recordSecurityEvent,
@@ -667,7 +668,7 @@ export const passkeyService = {
       recordSecurityEvent({
         userId: credRow.user_id,
         eventType: 'PASSKEY_AUTH_FAILED',
-        severity: 'warning',
+        severity: isPrivilegedRole(credRow.role) ? 'high' : 'warning',
         identifier: credRow.username || credRow.handle,
         ipAddress: params.ipAddress,
         userAgent: params.userAgent,
@@ -676,6 +677,17 @@ export const passkeyService = {
           reason: sanitizeInputText(errMsg || 'signature_check_failed', 120),
         },
       });
+      if (isPrivilegedRole(credRow.role)) {
+        recordSecurityEvent({
+          userId: credRow.user_id,
+          eventType: 'PRIVILEGED_LOGIN_FAILED',
+          severity: 'high',
+          identifier: credRow.username || credRow.handle,
+          ipAddress: params.ipAddress,
+          userAgent: params.userAgent,
+          details: { role: credRow.role, authMethod: 'passkey', purpose: params.purpose },
+        });
+      }
       const err: any = new Error('Passkey verification failed. Please try again or use your password.');
       err.status = 401;
       throw err;

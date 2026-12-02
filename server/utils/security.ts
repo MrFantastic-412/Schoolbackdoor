@@ -436,6 +436,31 @@ export const SESSION_POLICY = {
   reauthWindowMinutes: Math.min(30, Math.max(5, Number(process.env.REAUTH_WINDOW_MINUTES) || 15)),
 };
 
+export const PRIVILEGED_SESSION_POLICY = {
+  accessTtlMinutes: Math.min(30, Math.max(5, Number(process.env.PRIVILEGED_ACCESS_TOKEN_TTL_MINUTES) || 10)),
+  idleTimeoutMinutes: Math.min(240, Math.max(10, Number(process.env.PRIVILEGED_IDLE_TIMEOUT_MINUTES) || 60)),
+  refreshInactivityDays: Math.min(7, Math.max(1, Number(process.env.PRIVILEGED_REFRESH_SESSION_DAYS) || 1)),
+  sessionMaxLifetimeDays: Math.min(30, Math.max(1, Number(process.env.PRIVILEGED_SESSION_MAX_LIFETIME_DAYS) || 7)),
+  maxActiveDevices: Math.min(5, Math.max(1, Number(process.env.PRIVILEGED_MAX_ACTIVE_DEVICES) || 3)),
+  reauthWindowMinutes: Math.min(15, Math.max(3, Number(process.env.PRIVILEGED_REAUTH_WINDOW_MINUTES) || 10)),
+};
+
+export const PRIVILEGED_AUTH_LIMITS = {
+  maxFailedAttempts: 3,
+  maxRecoveryAttemptsPer15m: 3,
+  maxReauthAttempts: 3,
+};
+
+export const REQUIRE_ADMIN_PASSKEY = process.env.REQUIRE_ADMIN_PASSKEY === 'true';
+
+export function isPrivilegedRole(role?: string | null): boolean {
+  return role === 'admin' || role === 'moderator';
+}
+
+export function getSessionPolicyForRole(role?: string | null) {
+  return isPrivilegedRole(role) ? PRIVILEGED_SESSION_POLICY : SESSION_POLICY;
+}
+
 export function parseDeviceFromUserAgent(userAgent?: string | null): {
   deviceName: string;
   deviceType: 'phone' | 'tablet' | 'desktop';

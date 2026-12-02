@@ -15,6 +15,8 @@ import {
   escapeLikePattern,
   hashSessionToken,
   SESSION_POLICY,
+  PRIVILEGED_SESSION_POLICY,
+  REQUIRE_ADMIN_PASSKEY,
   recordSecurityEvent,
 } from '../utils/security.js';
 
@@ -1265,8 +1267,15 @@ export const adminControlService = {
     const activeSessionsList = this.listActiveSessionsForAdmin(35);
     const securityEvents = this.listSecurityEvents(25);
 
+    const adminPasskeysCount = (
+      db.prepare('SELECT COUNT(*) as c FROM webauthn_credentials WHERE user_id = ?').get(adminId) as any
+    )?.c || 0;
+
     return {
       mfaEnabled: Boolean(adminRow?.mfa_enabled),
+      adminPasskeysCount: Number(adminPasskeysCount),
+      passkeyRecommended: true,
+      passkeyRequired: REQUIRE_ADMIN_PASSKEY,
       failedLoginAttempts24h: failedAttempts24h,
       activeSessionsCount: activeSessions,
       usersWithMultipleDevices,
@@ -1276,7 +1285,8 @@ export const adminControlService = {
       accessTtlMinutes: SESSION_POLICY.accessTtlMinutes,
       sessionMaxLifetimeDays: SESSION_POLICY.sessionMaxLifetimeDays,
       maxActiveDevices: SESSION_POLICY.maxActiveDevices,
-      rateLimitRule: 'Escalating cooldowns starting at 5 failures / 15m (15m -> 30m -> 60m -> 180m)',
+      privilegedPolicy: PRIVILEGED_SESSION_POLICY,
+      rateLimitRule: 'Standard: 5 failures / 15m · Privileged (Admin/Mod): 3 failures / 30m -> 60m -> 180m -> 360m',
       passwordHashing: 'Argon2id (m=19456, t=2, p=1) with transparent legacy scrypt upgrade',
       recentFailedLogins: recentFailedLogins.map((r) => ({
         identifier: r.identifier,

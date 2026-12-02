@@ -1,7 +1,14 @@
 import type { Request, Response, NextFunction } from 'express';
 import { db } from '../db/database.js';
 import { logger } from '../utils/logger.js';
-import { hashSessionToken, recordSecurityEvent, SESSION_POLICY, verifyPassword } from '../utils/security.js';
+import {
+  getSessionPolicyForRole,
+  hashSessionToken,
+  isPrivilegedRole,
+  PRIVILEGED_SESSION_POLICY,
+  recordSecurityEvent,
+  verifyPassword,
+} from '../utils/security.js';
 
 export type UserRole = 'admin' | 'moderator' | 'staff' | 'student';
 
@@ -64,11 +71,12 @@ export function extractRefreshToken(req: Request): string | null {
   return parseCookieValue(req.headers.cookie, 'sb_refresh');
 }
 
-function touchUserActivityThrottled(userId: string, sessionTokenHash?: string) {
+function touchUserActivityThrottled(userId: string, sessionTokenHash?: string, role?: UserRole | string) {
   const now = Date.now();
   const key = sessionTokenHash ? `${userId}:${sessionTokenHash.slice(0, 12)}` : userId;
   const last = lastActivityTouchMap.get(key) || 0;
-  if (now - last < ACTIVITY_TOUCH_INTERVAL_MS) return;
+  const touchInterval = isPrivilegedRole(role) ? 60 * 1000 : ACTIVITY_TOUCH_INTERVAL_MS;
+  if (now - last < touchInterval) return;
 
   lastActivityTouchMap.set(key, now);
   if (lastActivityTouchMap.size > 5000) {
@@ -137,7 +145,7 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction) 
     if (rawToken) {
       const tokenHash = hashSessionToken(rawToken);
       const sessionRow = db.prepare(`
-        SELECT s.token, s.id as session_id, s.expires_at, s.max_expires_at, s.revoked_at,
+        SELECT s.token, s.id as session_id, s.expires_at, s.max_expires_at, s.revoked_at, s.last_active_at, s.created_at,
                u.id, u.matric_number, u.username, u.role, u.status,
                u.account_restricted_until, u.restriction_reason,
                u.accepted_terms_version, u.last_reauthenticated_at
@@ -150,21 +158,51 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction) 
       `).get(tokenHash) as any;
 
       if (sessionRow) {
-        isExplicitAuth = true;
-        resolvedSessionId = sessionRow.session_id || undefined;
-        resolvedTokenHash = sessionRow.token;
-        const restriction = resolveActiveRestriction(sessionRow);
-        resolvedUser = {
-          id: sessionRow.id,
-          matric_number: sessionRow.matric_number,
-          username: sessionRow.username || undefined,
-          role: sessionRow.role as UserRole,
-          status: sessionRow.status,
-          restricted_until: restriction.restricted_until,
-          restriction_reason: restriction.restriction_reason,
-          acceptedTermsVersion: sessionRow.accepted_terms_version || null,
-          lastReauthenticatedAt: sessionRow.last_reauthenticated_at || null,
-        };
+        let idleExpired = false;
+        if (isPrivilegedRole(sessionRow.role)) {
+          const lastActiveMs = parseTimestampMs(sessionRow.last_active_at || sessionRow.created_at);
+          const idleLimitMs = PRIVILEGED_SESSION_POLICY.idleTimeoutMinutes * 60 * 1000;
+          if (Number.isFinite(lastActiveMs) && lastActiveMs > 0 && Date.now() - lastActiveMs > idleLimitMs) {
+            idleExpired = true;
+            try {
+              db.prepare(`
+                UPDATE sessions
+                SET revoked_at = CURRENT_TIMESTAMP,
+                    revoked_reason = 'privileged_idle_timeout'
+                WHERE token = ? AND revoked_at IS NULL
+              `).run(sessionRow.token);
+              recordSecurityEvent({
+                userId: sessionRow.id,
+                eventType: 'PRIVILEGED_SESSION_IDLE_TIMEOUT',
+                severity: 'warning',
+                identifier: sessionRow.username,
+                ipAddress: req.ip || req.socket.remoteAddress,
+                userAgent: req.headers['user-agent'],
+                details: { idleTimeoutMinutes: PRIVILEGED_SESSION_POLICY.idleTimeoutMinutes },
+              });
+            } catch {
+              // non-fatal revocation log
+            }
+          }
+        }
+
+        if (!idleExpired) {
+          isExplicitAuth = true;
+          resolvedSessionId = sessionRow.session_id || undefined;
+          resolvedTokenHash = sessionRow.token;
+          const restriction = resolveActiveRestriction(sessionRow);
+          resolvedUser = {
+            id: sessionRow.id,
+            matric_number: sessionRow.matric_number,
+            username: sessionRow.username || undefined,
+            role: sessionRow.role as UserRole,
+            status: sessionRow.status,
+            restricted_until: restriction.restricted_until,
+            restriction_reason: restriction.restriction_reason,
+            acceptedTermsVersion: sessionRow.accepted_terms_version || null,
+            lastReauthenticatedAt: sessionRow.last_reauthenticated_at || null,
+          };
+        }
       }
     }
 
@@ -181,7 +219,7 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction) 
       req.sessionTokenHash = resolvedTokenHash;
       req.isAuthenticatedUser = isExplicitAuth;
       if (isExplicitAuth) {
-        touchUserActivityThrottled(resolvedUser.id, resolvedTokenHash);
+        touchUserActivityThrottled(resolvedUser.id, resolvedTokenHash, resolvedUser.role);
       }
     }
 
@@ -224,11 +262,12 @@ export function requireTermsAccepted(req: Request, res: Response, next: NextFunc
 /**
  * Checks whether the current user performed password re-authentication recently (within maxAgeMinutes).
  */
-export function hasRecentReauth(user: AuthenticatedUser | undefined, maxAgeMinutes = SESSION_POLICY.reauthWindowMinutes): boolean {
+export function hasRecentReauth(user: AuthenticatedUser | undefined, maxAgeMinutes?: number): boolean {
   if (!user?.lastReauthenticatedAt) return false;
   const reauthMs = parseTimestampMs(user.lastReauthenticatedAt);
   if (!Number.isFinite(reauthMs) || reauthMs <= 0) return false;
-  return Date.now() - reauthMs <= maxAgeMinutes * 60 * 1000;
+  const effectiveMinutes = maxAgeMinutes ?? getSessionPolicyForRole(user.role).reauthWindowMinutes;
+  return Date.now() - reauthMs <= effectiveMinutes * 60 * 1000;
 }
 
 /**

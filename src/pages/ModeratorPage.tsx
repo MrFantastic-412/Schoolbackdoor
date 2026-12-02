@@ -5,6 +5,7 @@ import {
   Building2,
   CheckCircle2,
   Clock,
+  Edit3,
   Eye,
   EyeOff,
   Flag,
@@ -73,6 +74,14 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
   const [restrictHours, setRestrictHours] = useState(24);
   const [restrictReason, setRestrictReason] = useState('');
 
+  const [editGroupTarget, setEditGroupTarget] = useState<{
+    id: string;
+    name: string;
+    acronym: string;
+    location: string;
+    description: string;
+  } | null>(null);
+
   const feedbackTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -108,7 +117,7 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
       setReports(reportsRes);
       setHistory(historyRes);
 
-      if (dashRes?.permissions?.canReviewCommunities) {
+      if (dashRes?.permissions?.canReviewCommunities || dashRes?.permissions?.canManageGroups) {
         const commRes = await api.modListCommunities();
         setCommunityReview(commRes);
       }
@@ -162,6 +171,7 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
     perms?.canWarnUsers && 'Warnings',
     perms?.canRestrictUsers && `Temp Restrict (≤${maxHours}h)`,
     perms?.canReviewCommunities && 'Community Safety',
+    perms?.canManageGroups && 'Manage Groups',
     perms?.canEscalate && 'Admin Escalation',
   ].filter(Boolean) as string[];
 
@@ -292,8 +302,8 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
       <div className="flex flex-wrap items-center gap-2 pb-3 mb-5 border-b border-[#171613]/10 dark:border-white/10">
         {[
           { id: 'reports' as ModTab, label: 'Reports & Escalations', icon: <Scale className="w-3.5 h-3.5" /> },
-          ...(perms?.canReviewCommunities
-            ? [{ id: 'communities' as ModTab, label: 'Flagged Communities', icon: <Building2 className="w-3.5 h-3.5" /> }]
+          ...((perms?.canReviewCommunities || perms?.canManageGroups)
+            ? [{ id: 'communities' as ModTab, label: perms?.canManageGroups ? 'Communities & Groups' : 'Flagged Communities', icon: <Building2 className="w-3.5 h-3.5" /> }]
             : []),
           { id: 'history' as ModTab, label: 'Moderation History', icon: <History className="w-3.5 h-3.5" /> },
         ].map((t) => {
@@ -414,34 +424,65 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
                       </span>
 
                       <div className="flex flex-wrap gap-1.5">
-                        {perms?.canHideContent && r.target_type === 'post' && preview?.exists && !isProtectedTarget && (
-                          <button
-                            type="button"
-                            disabled={busyActionKey !== null}
-                            onClick={async () => {
-                              const key = `hide:${r.id}`;
-                              if (busyActionKey) return;
-                              setBusyActionKey(key);
-                              try {
-                                await api.modModerateContent(
-                                  'post',
-                                  r.target_id,
-                                  preview.isHidden ? 'unhide' : 'hide',
-                                  `Moderation action via report ${r.id}`
-                                );
-                                showToast(preview.isHidden ? 'Post restored.' : 'Violating post hidden.');
-                                await loadData();
-                              } catch (err: any) {
-                                showToast(err.message, true);
-                              } finally {
-                                setBusyActionKey(null);
-                              }
-                            }}
-                            className="px-2.5 py-1.5 rounded-lg bg-[#171613] dark:bg-[#F5EFE3] text-[#F5EFE3] dark:text-[#171613] font-medium flex items-center gap-1 cursor-pointer disabled:opacity-55"
-                          >
-                            {preview.isHidden ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                            <span>{busyActionKey === `hide:${r.id}` ? 'Updating...' : preview.isHidden ? 'Unhide Post' : 'Hide Post'}</span>
-                          </button>
+                        {perms?.canHideContent && (r.target_type === 'post' || r.target_type === 'comment') && preview?.exists && !isProtectedTarget && (
+                          <>
+                            {r.target_type === 'post' && (
+                              <button
+                                type="button"
+                                disabled={busyActionKey !== null}
+                                onClick={async () => {
+                                  const key = `hide:${r.id}`;
+                                  if (busyActionKey) return;
+                                  setBusyActionKey(key);
+                                  try {
+                                    await api.modModerateContent(
+                                      'post',
+                                      r.target_id,
+                                      preview.isHidden ? 'unhide' : 'hide',
+                                      `Moderation action via report ${r.id}`
+                                    );
+                                    showToast(preview.isHidden ? 'Post restored.' : 'Violating post hidden.');
+                                    await loadData();
+                                  } catch (err: any) {
+                                    showToast(err.message, true);
+                                  } finally {
+                                    setBusyActionKey(null);
+                                  }
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg bg-[#171613] dark:bg-[#F5EFE3] text-[#F5EFE3] dark:text-[#171613] font-medium flex items-center gap-1 cursor-pointer disabled:opacity-55"
+                              >
+                                {preview.isHidden ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                                <span>{busyActionKey === `hide:${r.id}` ? 'Updating...' : preview.isHidden ? 'Unhide Post' : 'Hide Post'}</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={busyActionKey !== null}
+                              onClick={async () => {
+                                const key = `remove:${r.id}`;
+                                if (busyActionKey) return;
+                                setBusyActionKey(key);
+                                try {
+                                  await api.modModerateContent(
+                                    r.target_type as 'post' | 'comment',
+                                    r.target_id,
+                                    'remove',
+                                    `Removed violating ${r.target_type} via report ${r.id}`
+                                  );
+                                  showToast(`Violating ${r.target_type} removed.`);
+                                  await loadData();
+                                } catch (err: any) {
+                                  showToast(err.message, true);
+                                } finally {
+                                  setBusyActionKey(null);
+                                }
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg border border-[#9E4B68]/50 text-[#9E4B68] dark:text-[#E5A4BA] flex items-center gap-1 cursor-pointer disabled:opacity-55"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>{busyActionKey === `remove:${r.id}` ? 'Removing...' : `Remove ${r.target_type === 'comment' ? 'Comment' : 'Post'}`}</span>
+                            </button>
+                          </>
                         )}
 
                         {perms?.canWarnUsers && preview?.targetUserId && !isProtectedTarget && (
@@ -646,6 +687,7 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
                   <th className="p-3 text-right">Members</th>
                   <th className="p-3 text-right">72h Posts</th>
                   <th className="p-3 text-right">Pending Reports</th>
+                  {perms?.canManageGroups && <th className="p-3 text-right">Group Controls</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#171613]/8 dark:divide-white/8 tabular-nums">
@@ -660,6 +702,26 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
                     <td className="p-3 text-right font-mono font-semibold text-[#9E4B68] dark:text-[#E5A4BA]">
                       {c.pendingReportsCount}
                     </td>
+                    {perms?.canManageGroups && (
+                      <td className="p-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditGroupTarget({
+                              id: c.id,
+                              name: c.name,
+                              acronym: c.acronym,
+                              location: c.location || '',
+                              description: c.description || '',
+                            })
+                          }
+                          className="px-2.5 py-1 rounded-lg border border-[#171613]/15 dark:border-white/15 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Edit3 className="w-3 h-3" />
+                          <span>Edit</span>
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -894,6 +956,70 @@ export const ModeratorPage: React.FC<ModeratorPageProps> = ({
             </GlassButton>
           </div>
         </form>
+      </GlassModal>
+
+      {/* EDIT COMMUNITY GROUP MODAL */}
+      <GlassModal
+        isOpen={Boolean(editGroupTarget)}
+        onClose={() => setEditGroupTarget(null)}
+        title={editGroupTarget ? `Manage Group — ${editGroupTarget.acronym}` : 'Manage Group'}
+        maxWidthClass="max-w-md"
+      >
+        {editGroupTarget && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (busyActionKey) return;
+              setBusyActionKey('editGroup');
+              try {
+                await api.modUpdateCommunity(editGroupTarget.id, {
+                  name: editGroupTarget.name,
+                  location: editGroupTarget.location,
+                  description: editGroupTarget.description,
+                });
+                showToast(`Updated ${editGroupTarget.acronym} details.`);
+                setEditGroupTarget(null);
+                await loadData();
+              } catch (err: any) {
+                showToast(err?.message || 'Failed to update community group.', true);
+              } finally {
+                setBusyActionKey(null);
+              }
+            }}
+            className="p-5 space-y-3 text-xs"
+          >
+            <input
+              required
+              value={editGroupTarget.name}
+              onChange={(e) => setEditGroupTarget({ ...editGroupTarget, name: e.target.value })}
+              placeholder="Community Name"
+              className="w-full px-3.5 py-2.5 glass-input rounded-xl text-[#171613] dark:text-[#F5EFE3]"
+            />
+            <input
+              required
+              value={editGroupTarget.location}
+              onChange={(e) => setEditGroupTarget({ ...editGroupTarget, location: e.target.value })}
+              placeholder="Campus Area"
+              className="w-full px-3.5 py-2.5 glass-input rounded-xl text-[#171613] dark:text-[#F5EFE3]"
+            />
+            <textarea
+              required
+              rows={3}
+              value={editGroupTarget.description}
+              onChange={(e) => setEditGroupTarget({ ...editGroupTarget, description: e.target.value })}
+              placeholder="Community description..."
+              className="w-full px-3.5 py-2.5 glass-input rounded-xl text-[#171613] dark:text-[#F5EFE3]"
+            />
+            <div className="flex justify-end gap-2">
+              <GlassButton variant="glass" size="sm" onClick={() => setEditGroupTarget(null)} disabled={busyActionKey === 'editGroup'}>
+                Cancel
+              </GlassButton>
+              <GlassButton type="submit" variant="pink" size="sm" loading={busyActionKey === 'editGroup'} disabled={busyActionKey !== null}>
+                Save Group
+              </GlassButton>
+            </div>
+          </form>
+        )}
       </GlassModal>
     </div>
   );

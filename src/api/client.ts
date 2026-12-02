@@ -2680,6 +2680,27 @@ export const api = {
     return parseJsonOrThrow(res, 'Failed to load flagged communities.');
   },
 
+  async modUpdateCommunity(
+    communityId: string,
+    payload: { name?: string; description?: string; location?: string }
+  ) {
+    const res = await fetch(`${API_BASE}/mod/communities/${communityId}`, {
+      method: 'PATCH',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(payload),
+    });
+    return parseJsonOrThrow<any>(res, 'Failed to update community.');
+  },
+
+  async modRemoveCommunityMember(communityId: string, userId: string, reason = '') {
+    const res = await fetch(`${API_BASE}/mod/communities/${communityId}/members/${userId}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ reason }),
+    });
+    return parseJsonOrThrow<any>(res, 'Failed to remove community member.');
+  },
+
   async modGetHistory(scope: 'mine' | 'team' = 'mine'): Promise<ModerationHistoryEntry[]> {
     const res = await fetch(`${API_BASE}/mod/history?scope=${encodeURIComponent(scope)}`, {
       headers: getAuthHeaders(),

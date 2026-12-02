@@ -14,7 +14,7 @@ import {
 } from '../middleware/auth.js';
 import { AuthRateLimitError, authService } from '../services/authService.js';
 import { passkeyService } from '../services/passkeyService.js';
-import { SESSION_POLICY } from '../utils/security.js';
+import { getSessionPolicyForRole, SESSION_POLICY } from '../utils/security.js';
 import { blockService } from '../services/blockService.js';
 import { userService } from '../services/userService.js';
 import { postService } from '../services/postService.js';
@@ -184,10 +184,11 @@ function formatCookie(name: string, value: string, maxAgeSeconds: number, secure
   return parts.join('; ');
 }
 
-function setSessionCookie(req: Request, res: Response, rawToken: string, rawRefreshToken?: string) {
+function setSessionCookie(req: Request, res: Response, rawToken: string, rawRefreshToken?: string, role?: string) {
+  const policy = getSessionPolicyForRole(role);
   const secure = shouldSetSecureCookie(req);
-  const accessMaxAge = SESSION_POLICY.accessTtlMinutes * 60;
-  const refreshMaxAge = SESSION_POLICY.refreshInactivityDays * 24 * 60 * 60;
+  const accessMaxAge = policy.accessTtlMinutes * 60;
+  const refreshMaxAge = policy.refreshInactivityDays * 24 * 60 * 60;
   const cookies = [formatCookie(SESSION_COOKIE_NAME, rawToken, accessMaxAge, secure)];
   if (rawRefreshToken) {
     cookies.push(formatCookie(REFRESH_COOKIE_NAME, rawRefreshToken, refreshMaxAge, secure));
@@ -283,7 +284,7 @@ apiRouter.post('/auth/register', (req: Request, res: Response) => {
     );
 
     if (result.token) {
-      setSessionCookie(req, res, result.token, result.refreshToken);
+      setSessionCookie(req, res, result.token, result.refreshToken, result.user?.role);
     }
     const { refreshToken: _rt, ...safeResult } = result as Record<string, any>;
     res.status(201).json({
@@ -310,7 +311,7 @@ apiRouter.post('/auth/login', async (req: Request, res: Response) => {
     const result = authService.login(loginHandle, password, ip, userAgent, mfaCode);
     const profile = userService.getProfileByUserId(result.user.id, result.user.id, result.user.role);
     if (result.token) {
-      setSessionCookie(req, res, result.token, result.refreshToken);
+      setSessionCookie(req, res, result.token, result.refreshToken, result.user?.role);
     }
     const { refreshToken: _rt, ...safeResult } = result as Record<string, any>;
     res.json({
@@ -327,8 +328,15 @@ apiRouter.post('/auth/login', async (req: Request, res: Response) => {
     if (typeof err?.progressiveDelayMs === 'number' && err.progressiveDelayMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, Math.min(err.progressiveDelayMs, 5000)));
     }
-    const statusCode = typeof err?.message === 'string' && err.message.startsWith('MFA_REQUIRED:') ? 403 : 401;
-    res.status(statusCode).json({ error: err.message, mfaRequired: statusCode === 403 });
+    const isMfaRequired = typeof err?.message === 'string' && err.message.startsWith('MFA_REQUIRED:');
+    const isPasskeyRequired = err?.code === 'PASSKEY_REQUIRED';
+    const statusCode = isMfaRequired || isPasskeyRequired ? 403 : 401;
+    res.status(statusCode).json({
+      error: err.message,
+      mfaRequired: isMfaRequired,
+      passkeyRequired: isPasskeyRequired,
+      ...(err?.code ? { code: err.code } : {}),
+    });
   }
 });
 
@@ -342,7 +350,7 @@ apiRouter.post('/auth/refresh', (req: Request, res: Response) => {
     const ip = req.ip || req.socket.remoteAddress;
     const userAgent = req.headers['user-agent'];
     const refreshed = authService.refreshSession(rawRefresh, ip, userAgent);
-    setSessionCookie(req, res, refreshed.token, refreshed.refreshToken);
+    setSessionCookie(req, res, refreshed.token, refreshed.refreshToken, refreshed.user?.role);
     res.json({
       token: refreshed.token,
       sessionId: refreshed.sessionId,
@@ -672,7 +680,7 @@ apiRouter.post('/auth/passkeys/login/verify', async (req: Request, res: Response
     const result = await passkeyService.verifyLogin(req.body?.response, ip, userAgent);
     const profile = userService.getProfileByUserId(result.user.id, result.user.id, result.user.role);
     if (result.token) {
-      setSessionCookie(req, res, result.token, result.refreshToken);
+      setSessionCookie(req, res, result.token, result.refreshToken, result.user?.role);
     }
     const { refreshToken: _rt, ...safeResult } = result as Record<string, any>;
     res.json({
@@ -740,7 +748,7 @@ apiRouter.post('/auth/passkeys/recovery/reset', (req: Request, res: Response) =>
     });
     const profile = userService.getProfileByUserId(result.user.id, result.user.id, result.user.role);
     if (result.token) {
-      setSessionCookie(req, res, result.token, result.refreshToken);
+      setSessionCookie(req, res, result.token, result.refreshToken, result.user?.role);
     }
     const { refreshToken: _rt, ...safeResult } = result as Record<string, any>;
     res.json({
@@ -2353,8 +2361,9 @@ apiRouter.post('/user/delete-account', requireAuth, (req: Request, res: Response
     clearSessionCookie(req, res);
     res.json(result);
   } catch (err: any) {
-    const status = err?.status === 429 ? 429 : 400;
-    res.status(status).json({ error: err.message });
+    const msg = String(err?.message || 'Failed to delete account.');
+    const status = err?.status === 429 ? 429 : msg.startsWith('Forbidden') ? 403 : 400;
+    res.status(status).json({ error: msg });
   }
 });
 
@@ -2464,7 +2473,7 @@ apiRouter.get('/admin/features', requireRole('admin'), (_req: Request, res: Resp
   res.json(adminControlService.getPublicPlatformConfig().features);
 });
 
-apiRouter.post('/admin/features', requireRole('admin'), (req: Request, res: Response) => {
+apiRouter.post('/admin/features', requireRole('admin'), requireRecentReauth, (req: Request, res: Response) => {
   try {
     res.status(201).json(adminControlService.registerConfigurableFeature(req.user!.id, req.body));
   } catch (err: any) {
@@ -2472,7 +2481,7 @@ apiRouter.post('/admin/features', requireRole('admin'), (req: Request, res: Resp
   }
 });
 
-apiRouter.patch('/admin/features/:key', requireRole('admin'), (req: Request, res: Response) => {
+apiRouter.patch('/admin/features/:key', requireRole('admin'), requireRecentReauth, (req: Request, res: Response) => {
   try {
     res.json(adminControlService.updateFeature(req.user!.id, req.params.key, req.body));
   } catch (err: any) {
@@ -2731,6 +2740,30 @@ apiRouter.post('/mod/users/:id/restrict', requireRole('moderator', 'admin'), (re
 apiRouter.get('/mod/communities', requireRole('moderator', 'admin'), (req: Request, res: Response) => {
   try {
     res.json(moderatorService.listCommunitiesForModerator(req.user!.id, req.user!.role));
+  } catch (err: any) {
+    handleModError(res, err);
+  }
+});
+
+apiRouter.patch('/mod/communities/:id', requireRole('moderator', 'admin'), (req: Request, res: Response) => {
+  try {
+    res.json(moderatorService.updateCommunityByModerator(req.user!.id, req.user!.role, req.params.id, req.body || {}));
+  } catch (err: any) {
+    handleModError(res, err);
+  }
+});
+
+apiRouter.delete('/mod/communities/:id/members/:userId', requireRole('moderator', 'admin'), (req: Request, res: Response) => {
+  try {
+    res.json(
+      moderatorService.removeCommunityMemberByModerator(
+        req.user!.id,
+        req.user!.role,
+        req.params.id,
+        req.params.userId,
+        typeof req.body?.reason === 'string' ? req.body.reason : ''
+      )
+    );
   } catch (err: any) {
     handleModError(res, err);
   }

@@ -258,9 +258,17 @@ export const communityService = {
         SELECT role FROM community_memberships WHERE community_id = ? AND user_id = ?
       `).get(communityId, editorId) as { role: string } | undefined;
 
+      const canModManageGroups =
+        editorRole === 'moderator' &&
+        Boolean(
+          (db.prepare('SELECT can_manage_groups FROM moderator_permissions WHERE user_id = ?').get(editorId) as any)
+            ?.can_manage_groups
+        );
+
       const isAuthorized =
         membership?.role === 'lead' ||
         editorRole === 'admin' ||
+        canModManageGroups ||
         comm.creator_id === editorId;
 
       if (!isAuthorized) {
@@ -433,9 +441,16 @@ export const communityService = {
         throw new Error('User is not a member of this community.');
       }
 
+      const canSysModManageGroups =
+        callerRole === 'moderator' &&
+        Boolean(
+          (db.prepare('SELECT can_manage_groups FROM moderator_permissions WHERE user_id = ?').get(callerId) as any)
+            ?.can_manage_groups
+        );
+
       // Leads and moderators can remove standard members. Only system admins can remove leads.
       const isLead = callerMembership?.role === 'lead';
-      const isMod = callerMembership?.role === 'moderator';
+      const isMod = callerMembership?.role === 'moderator' || canSysModManageGroups;
       const isSysAdmin = callerRole === 'admin';
 
       if (!isLead && !isMod && !isSysAdmin) {

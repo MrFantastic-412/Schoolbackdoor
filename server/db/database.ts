@@ -734,6 +734,11 @@ export function initDatabase() {
     } catch {
       // ignore on fresh schema
     }
+    try {
+      db.exec('ALTER TABLE moderator_permissions ADD COLUMN can_manage_groups INTEGER NOT NULL DEFAULT 0');
+    } catch {
+      // column already exists or schema handles it
+    }
 
     // Ensure social interaction tables exist on pre-existing databases
     db.exec(`
@@ -1082,7 +1087,7 @@ export const UNCLAIMED_CREDENTIAL_SENTINEL = '!UNCLAIMED_SETUP_REQUIRED';
 export function syncTheBackdoorAdminIdentity() {
   try {
     const adminRow = db
-      .prepare("SELECT id, password_hash, username FROM users WHERE id = 'u-admin' OR role = 'admin' LIMIT 1")
+      .prepare("SELECT id, password_hash, username FROM users WHERE id = 'u-admin' LIMIT 1")
       .get() as { id: string; password_hash: string; username?: string } | undefined;
 
     if (!adminRow) return;
@@ -1175,10 +1180,10 @@ export function syncDefaultModeratorAccount() {
       db.prepare(`
         INSERT INTO moderator_permissions (
           user_id, assigned_by, can_review_reports, can_hide_content, can_warn_users,
-          can_restrict_users, max_restriction_hours, can_review_communities, can_escalate,
+          can_restrict_users, max_restriction_hours, can_review_communities, can_manage_groups, can_escalate,
           assigned_areas_json, notes, updated_at
         ) VALUES (
-          ?, 'u-admin', 1, 1, 1, 1, 72, 1, 1, '[]', 'Default Campus Moderator', CURRENT_TIMESTAMP
+          ?, 'u-admin', 1, 1, 1, 1, 72, 1, 0, 1, '[]', 'Default Campus Moderator', CURRENT_TIMESTAMP
         )
       `).run(modId);
     } else if (

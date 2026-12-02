@@ -986,6 +986,13 @@ export default function App() {
     }
     setProfile(newProfile);
     setDismissedWelcome(true);
+    const targetTab: NavigationTab =
+      newProfile.role === 'admin'
+        ? 'admin'
+        : newProfile.role === 'moderator'
+        ? 'mod'
+        : 'home';
+    navigate({ tab: targetTab, clearPost: true, replace: true });
     showToast(message || `Authenticated as ${newProfile.handle}`, 'success');
     await loadData(feedFilter, feedCategory, feedLocation);
     const presence = await api.sendPresenceHeartbeat();

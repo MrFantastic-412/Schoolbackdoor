@@ -14,6 +14,7 @@ export interface ModeratorPermissionSet {
   canRestrictUsers: boolean;
   maxRestrictionHours: number;
   canReviewCommunities: boolean;
+  canManageGroups: boolean;
   canEscalate: boolean;
   assignedAreas: string[];
   notes: string;
@@ -27,6 +28,7 @@ export type ModeratorCapability =
   | 'canWarnUsers'
   | 'canRestrictUsers'
   | 'canReviewCommunities'
+  | 'canManageGroups'
   | 'canEscalate';
 
 export class ForbiddenModeratorActionError extends Error {
@@ -58,6 +60,7 @@ function mapPermissionRow(row: any): ModeratorPermissionSet {
     canRestrictUsers: Boolean(row.can_restrict_users),
     maxRestrictionHours: Math.max(1, Math.min(720, Number(row.max_restriction_hours || 72))),
     canReviewCommunities: Boolean(row.can_review_communities),
+    canManageGroups: Boolean(row.can_manage_groups),
     canEscalate: Boolean(row.can_escalate),
     assignedAreas,
     notes: row.notes || '',
@@ -86,6 +89,7 @@ export const moderatorService = {
         canRestrictUsers: true,
         maxRestrictionHours: 720,
         canReviewCommunities: true,
+        canManageGroups: true,
         canEscalate: true,
         assignedAreas: [],
         notes: 'Full Admin authority',
@@ -105,6 +109,7 @@ export const moderatorService = {
         canRestrictUsers: false,
         maxRestrictionHours: 24,
         canReviewCommunities: true,
+        canManageGroups: false,
         canEscalate: true,
         assignedAreas: [],
         notes: '',
@@ -142,7 +147,7 @@ export const moderatorService = {
              pr.name, pr.handle, pr.department, pr.campus,
              mp.assigned_by, mp.can_review_reports, mp.can_hide_content, mp.can_warn_users,
              mp.can_restrict_users, mp.max_restriction_hours, mp.can_review_communities,
-             mp.can_escalate, mp.assigned_areas_json, mp.notes, mp.updated_at as perms_updated_at,
+             mp.can_manage_groups, mp.can_escalate, mp.assigned_areas_json, mp.notes, mp.updated_at as perms_updated_at,
              (SELECT COUNT(*) FROM admin_audit_logs a WHERE a.admin_id = u.id) as actions_count,
              (SELECT COUNT(*) FROM reports r WHERE r.reviewed_by = u.id OR r.assigned_to = u.id) as handled_reports_count
       FROM users u
@@ -175,6 +180,7 @@ export const moderatorService = {
             canRestrictUsers: true,
             maxRestrictionHours: 72,
             canReviewCommunities: true,
+            canManageGroups: false,
             canEscalate: true,
             assignedAreas: [],
             notes: '',
@@ -252,9 +258,9 @@ export const moderatorService = {
       db.prepare(`
         INSERT INTO moderator_permissions (
           user_id, assigned_by, can_review_reports, can_hide_content, can_warn_users,
-          can_restrict_users, max_restriction_hours, can_review_communities, can_escalate,
+          can_restrict_users, max_restriction_hours, can_review_communities, can_manage_groups, can_escalate,
           assigned_areas_json, notes, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
         ON CONFLICT(user_id) DO UPDATE SET
           assigned_by = excluded.assigned_by,
           can_review_reports = excluded.can_review_reports,
@@ -263,6 +269,7 @@ export const moderatorService = {
           can_restrict_users = excluded.can_restrict_users,
           max_restriction_hours = excluded.max_restriction_hours,
           can_review_communities = excluded.can_review_communities,
+          can_manage_groups = excluded.can_manage_groups,
           can_escalate = excluded.can_escalate,
           assigned_areas_json = excluded.assigned_areas_json,
           notes = excluded.notes,
@@ -276,6 +283,7 @@ export const moderatorService = {
         p.canRestrictUsers !== false ? 1 : 0,
         maxHours,
         p.canReviewCommunities !== false ? 1 : 0,
+        p.canManageGroups === true ? 1 : 0,
         p.canEscalate !== false ? 1 : 0,
         JSON.stringify(assignedAreas),
         String(p.notes || '').slice(0, 300)
@@ -322,9 +330,9 @@ export const moderatorService = {
     db.prepare(`
       INSERT INTO moderator_permissions (
         user_id, assigned_by, can_review_reports, can_hide_content, can_warn_users,
-        can_restrict_users, max_restriction_hours, can_review_communities, can_escalate,
+        can_restrict_users, max_restriction_hours, can_review_communities, can_manage_groups, can_escalate,
         assigned_areas_json, notes, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
       ON CONFLICT(user_id) DO UPDATE SET
         assigned_by = excluded.assigned_by,
         can_review_reports = excluded.can_review_reports,
@@ -333,6 +341,7 @@ export const moderatorService = {
         can_restrict_users = excluded.can_restrict_users,
         max_restriction_hours = excluded.max_restriction_hours,
         can_review_communities = excluded.can_review_communities,
+        can_manage_groups = excluded.can_manage_groups,
         can_escalate = excluded.can_escalate,
         assigned_areas_json = excluded.assigned_areas_json,
         notes = excluded.notes,
@@ -346,6 +355,7 @@ export const moderatorService = {
       (patch.canRestrictUsers ?? current.canRestrictUsers) ? 1 : 0,
       nextMaxHours,
       (patch.canReviewCommunities ?? current.canReviewCommunities) ? 1 : 0,
+      (patch.canManageGroups ?? current.canManageGroups) ? 1 : 0,
       (patch.canEscalate ?? current.canEscalate) ? 1 : 0,
       JSON.stringify(nextAreas),
       String(patch.notes ?? current.notes).slice(0, 300)
@@ -394,7 +404,13 @@ export const moderatorService = {
    * Scoped Moderator Dashboard Overview (ZERO financial, payment, ad, or unrestricted user dumps)
    */
   getModeratorDashboard(modId: string, actorRole: string) {
-    const perms = this.assertCapability(modId, actorRole, 'canReviewReports');
+    if (actorRole !== 'moderator' && actorRole !== 'admin') {
+      throw new ForbiddenModeratorActionError('Forbidden. Moderator or Admin role required.');
+    }
+    const perms = this.getModeratorPermissions(modId);
+    if (!perms) {
+      throw new ForbiddenModeratorActionError('Forbidden. Active moderator credentials not found.');
+    }
 
     const pendingReports = (db.prepare("SELECT COUNT(*) as c FROM reports WHERE status = 'pending'").get() as any)?.c || 0;
     const escalatedReports = (
@@ -862,7 +878,19 @@ export const moderatorService = {
    * Moderator-scoped community safety review queue (flagged community posts & public group metadata)
    */
   listCommunitiesForModerator(modId: string, actorRole: string) {
-    this.assertCapability(modId, actorRole, 'canReviewCommunities');
+    if (actorRole !== 'moderator' && actorRole !== 'admin') {
+      throw new ForbiddenModeratorActionError('Forbidden. Moderator or Admin role required.');
+    }
+    const perms = this.getModeratorPermissions(modId);
+    if (!perms) {
+      throw new ForbiddenModeratorActionError('Forbidden. Active moderator credentials not found.');
+    }
+    if (actorRole !== 'admin' && !perms.canReviewCommunities && !perms.canManageGroups) {
+      throw new ForbiddenModeratorActionError(
+        'Forbidden. Your Moderator account does not currently have "canReviewCommunities" or "canManageGroups" permission.',
+        'MODERATOR_CAPABILITY_DISABLED'
+      );
+    }
 
     const flaggedPosts = db.prepare(`
       SELECT p.id as post_id, p.community_id, p.author_id, p.content, COALESCE(p.is_hidden, 0) as is_hidden, p.created_at,
@@ -880,7 +908,7 @@ export const moderatorService = {
     `).all() as any[];
 
     const communities = db.prepare(`
-      SELECT c.id, c.name, c.acronym, c.category, c.member_count, c.location,
+      SELECT c.id, c.name, c.acronym, c.category, c.description, c.member_count, c.location,
              (SELECT COUNT(*) FROM posts p WHERE p.community_id = c.id AND p.deleted_at IS NULL AND p.created_at >= datetime('now', '-72 hours')) as active_posts_count,
              (SELECT COUNT(*) FROM reports r
               JOIN posts p ON p.id = r.target_id AND r.target_type = 'post'
@@ -907,6 +935,7 @@ export const moderatorService = {
         name: c.name,
         acronym: c.acronym,
         category: c.category,
+        description: c.description || '',
         memberCount: Number(c.member_count || 0),
         location: c.location,
         activePostsCount: Number(c.active_posts_count || 0),
@@ -964,5 +993,92 @@ export const moderatorService = {
       })(),
       createdAt: r.created_at,
     }));
+  },
+
+  /**
+   * Moderator group/community management (requires canManageGroups)
+   */
+  updateCommunityByModerator(
+    modId: string,
+    actorRole: string,
+    communityId: string,
+    patch: { name?: string; description?: string; location?: string; rules?: string }
+  ) {
+    this.assertCapability(modId, actorRole, 'canManageGroups');
+    const comm = db.prepare('SELECT * FROM communities WHERE id = ?').get(communityId) as any;
+    if (!comm) throw new Error('Community not found.');
+
+    const nextName = patch.name !== undefined ? String(patch.name).trim().slice(0, 100) : comm.name;
+    const nextDesc = patch.description !== undefined ? String(patch.description).trim().slice(0, 600) : comm.description;
+    const nextLoc = patch.location !== undefined ? String(patch.location).trim().slice(0, 100) : comm.location;
+    const nextRules = patch.rules !== undefined ? String(patch.rules).trim().slice(0, 1200) : comm.rules;
+
+    if (!nextName) throw new Error('Community name is required.');
+
+    db.prepare(`
+      UPDATE communities
+      SET name = ?, description = ?, location = ?, rules = ?
+      WHERE id = ?
+    `).run(nextName, nextDesc, nextLoc, nextRules, communityId);
+
+    cache.invalidatePrefix('communities:');
+    cache.invalidatePrefix('admin:dashboard');
+    adminSecurityService.logAdminAction(modId, 'MODERATOR_UPDATE_COMMUNITY', 'community', communityId, {
+      name: nextName,
+      location: nextLoc,
+    });
+    return {
+      success: true,
+      community: {
+        id: comm.id,
+        name: nextName,
+        description: nextDesc,
+        location: nextLoc,
+        rules: nextRules,
+      },
+    };
+  },
+
+  removeCommunityMemberByModerator(
+    modId: string,
+    actorRole: string,
+    communityId: string,
+    targetUserId: string,
+    reason = ''
+  ) {
+    this.assertCapability(modId, actorRole, 'canManageGroups');
+    const cleanReason = String(reason || '').trim().slice(0, 250) || 'Community safety removal';
+    const comm = db.prepare('SELECT id, name, chat_id FROM communities WHERE id = ?').get(communityId) as any;
+    if (!comm) throw new Error('Community not found.');
+
+    const targetMembership = db.prepare(`
+      SELECT cm.role as community_role, u.role as system_role
+      FROM community_memberships cm
+      JOIN users u ON u.id = cm.user_id
+      WHERE cm.community_id = ? AND cm.user_id = ?
+    `).get(communityId, targetUserId) as { community_role: string; system_role: string } | undefined;
+
+    if (!targetMembership) {
+      throw new Error('User is not a member of this community.');
+    }
+    if ((targetMembership.community_role === 'lead' || targetMembership.system_role === 'admin') && actorRole !== 'admin') {
+      throw new ForbiddenModeratorActionError('Forbidden. Moderators cannot remove community leads or Admins.');
+    }
+
+    runInTransaction(() => {
+      db.prepare('DELETE FROM community_memberships WHERE community_id = ? AND user_id = ?').run(communityId, targetUserId);
+      db.prepare('UPDATE communities SET member_count = MAX(0, member_count - 1) WHERE id = ?').run(communityId);
+      if (comm.chat_id) {
+        db.prepare('DELETE FROM chat_participants WHERE chat_id = ? AND user_id = ?').run(comm.chat_id, targetUserId);
+      }
+      adminSecurityService.logAdminAction(modId, 'MODERATOR_REMOVE_COMMUNITY_MEMBER', 'community', communityId, {
+        targetUserId,
+        communityName: comm.name,
+        reason: cleanReason,
+      });
+    });
+
+    cache.invalidatePrefix('communities:');
+    return { success: true, communityId, removedUserId: targetUserId };
   },
 };

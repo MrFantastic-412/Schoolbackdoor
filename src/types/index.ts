@@ -789,6 +789,17 @@ export interface AdminSecurityOverview {
   accessTtlMinutes?: number;
   sessionMaxLifetimeDays?: number;
   maxActiveDevices?: number;
+  adminPasskeysCount?: number;
+  passkeyRecommended?: boolean;
+  passkeyRequired?: boolean;
+  privilegedPolicy?: {
+    accessTtlMinutes: number;
+    idleTimeoutMinutes: number;
+    refreshInactivityDays: number;
+    sessionMaxLifetimeDays: number;
+    maxActiveDevices: number;
+    reauthWindowMinutes: number;
+  };
   rateLimitRule: string;
   passwordHashing: string;
   recentFailedLogins: Array<{
@@ -811,6 +822,7 @@ export interface ModeratorPermissions {
   canRestrictUsers: boolean;
   maxRestrictionHours: number;
   canReviewCommunities: boolean;
+  canManageGroups?: boolean;
   canEscalate: boolean;
   assignedAreas: string[];
   notes: string;
@@ -878,6 +890,7 @@ export interface ModeratorCommunityReviewData {
     name: string;
     acronym: string;
     category: string;
+    description?: string;
     memberCount: number;
     location: string;
     activePostsCount: number;

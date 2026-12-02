@@ -10,6 +10,7 @@
     "test:backend": "tsx server/test/backend.test.ts",
     "test:load": "tsx server/test/loadTest.ts",
     "provision:staff": "tsx server/scripts/provisionPrivileged.ts",
+    "create:privileged": "node scripts/create-privileged-user.js",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit"
