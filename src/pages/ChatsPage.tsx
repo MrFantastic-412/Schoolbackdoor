@@ -1228,6 +1228,7 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
                 <input
                   ref={composerMention.inputRef as React.RefObject<HTMLInputElement>}
                   type="text"
+                  enterKeyHint="send"
                   value={messageInput}
                   onChange={composerMention.handleValueChange}
                   onClick={composerMention.handleCursorEvent}

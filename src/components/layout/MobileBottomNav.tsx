@@ -1,4 +1,4 @@
-import React, { memo } from 'react';
+import React, { memo, useEffect, useState } from 'react';
 import { Bell, Home, MessageSquare, Plus, User } from 'lucide-react';
 import { NavigationTab, PlatformConfig } from '../../types';
 import { GlassNavigation } from '../glass';
@@ -23,6 +23,53 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = memo(({
   platformConfig,
   isAdmin = false,
 }) => {
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const isTextField = (el: EventTarget | null): boolean => {
+      if (!(el instanceof HTMLElement)) return false;
+      const tag = el.tagName;
+      if (tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) return true;
+      if (tag === 'INPUT') {
+        const type = (el as HTMLInputElement).type;
+        return !['checkbox', 'radio', 'range', 'file', 'button', 'submit', 'reset'].includes(type);
+      }
+      return false;
+    };
+
+    const onFocusIn = (e: FocusEvent) => {
+      if (isTextField(e.target)) setKeyboardOpen(true);
+    };
+    const onFocusOut = () => {
+      window.setTimeout(() => {
+        if (!isTextField(document.activeElement)) {
+          const vv = window.visualViewport;
+          const shrunk = Boolean(vv && vv.height < window.innerHeight * 0.78);
+          setKeyboardOpen(shrunk);
+        }
+      }, 60);
+    };
+    const onViewportResize = () => {
+      const vv = window.visualViewport;
+      if (!vv) return;
+      if (vv.height < window.innerHeight * 0.78) {
+        setKeyboardOpen(true);
+      } else if (!isTextField(document.activeElement)) {
+        setKeyboardOpen(false);
+      }
+    };
+
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
+    window.visualViewport?.addEventListener('resize', onViewportResize);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+      window.visualViewport?.removeEventListener('resize', onViewportResize);
+    };
+  }, []);
+
   const isNavFeatureVisible = (key: string) => {
     const feat = platformConfig?.features?.find((f) => f.key === key);
     if (!feat) return true;
@@ -93,7 +140,12 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = memo(({
   };
 
   return (
-    <div className="md:hidden fixed bottom-3 left-3 right-3 z-30 pb-[env(safe-area-inset-bottom)] pointer-events-none">
+    <div
+      className={`md:hidden fixed bottom-3 left-3 right-3 z-30 pb-[env(safe-area-inset-bottom)] pointer-events-none transition-all duration-150 ${
+        keyboardOpen ? 'translate-y-24 opacity-0' : 'translate-y-0 opacity-100'
+      }`}
+      aria-hidden={keyboardOpen || undefined}
+    >
       <GlassNavigation className="pointer-events-auto max-w-md mx-auto gap-1.5">
         {leftTabs.map(renderTabButton)}
 

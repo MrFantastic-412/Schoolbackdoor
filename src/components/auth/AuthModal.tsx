@@ -609,6 +609,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 label="@Username"
                 type="text"
                 autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 required
                 value={loginUsername}
                 onChange={(e) => setLoginUsername(e.target.value)}

@@ -105,6 +105,15 @@
   .dark :focus-visible {
     outline-color: #D98BA5;
   }
+
+  /* Prevent iOS Safari automatic page zoom when focusing inputs smaller than 16px */
+  @media (max-width: 767px) {
+    input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+    textarea,
+    select {
+      font-size: 16px !important;
+    }
+  }
 }
 
 /* Flowing Pearlescent Cream & Baby-Gum Pink Ambient Silk Canvas */
