@@ -136,9 +136,10 @@ async function main() {
     `).run(newHash, existing.id);
 
     // Clear lockouts & revoke old sessions upon privileged credential rotation
-    db.prepare('DELETE FROM login_lockouts WHERE user_id = ? OR LOWER(identifier) = LOWER(?)').run(
+    db.prepare('DELETE FROM account_lockouts WHERE user_id = ? OR LOWER(account_key) = LOWER(?) OR LOWER(account_key) LIKE LOWER(?)').run(
       existing.id,
-      existing.username
+      existing.username,
+      `${existing.username}:%`
     );
     db.prepare(`
       UPDATE sessions
