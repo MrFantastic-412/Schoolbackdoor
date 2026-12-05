@@ -296,6 +296,7 @@ export function createServerApp(): Express {
     res.header('Vary', 'Origin');
     if (isAllowedOrigin && origin) {
       res.header('Access-Control-Allow-Origin', origin);
+      res.header('Access-Control-Allow-Credentials', 'true');
       res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS, PATCH');
       res.header(
         'Access-Control-Allow-Headers',

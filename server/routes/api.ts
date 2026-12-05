@@ -172,11 +172,29 @@ function shouldSetSecureCookie(req: Request): boolean {
   return false;
 }
 
-function formatCookie(name: string, value: string, maxAgeSeconds: number, secure: boolean): string {
+function shouldUseCrossOriginCookie(req: Request, secure: boolean): boolean {
+  if (!secure) return false;
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+  const host = typeof req.headers.host === 'string' ? req.headers.host.trim() : '';
+  if (!origin || !host) return false;
+  try {
+    return new URL(origin).host !== host;
+  } catch {
+    return false;
+  }
+}
+
+function formatCookie(
+  name: string,
+  value: string,
+  maxAgeSeconds: number,
+  secure: boolean,
+  crossOrigin = false
+): string {
   const parts = [
     `${name}=${value ? encodeURIComponent(value) : ''}`,
     'HttpOnly',
-    'SameSite=Strict',
+    crossOrigin && secure ? 'SameSite=None' : 'SameSite=Strict',
     'Path=/',
     `Max-Age=${maxAgeSeconds}`,
   ];
@@ -187,20 +205,22 @@ function formatCookie(name: string, value: string, maxAgeSeconds: number, secure
 function setSessionCookie(req: Request, res: Response, rawToken: string, rawRefreshToken?: string, role?: string) {
   const policy = getSessionPolicyForRole(role);
   const secure = shouldSetSecureCookie(req);
+  const crossOrigin = shouldUseCrossOriginCookie(req, secure);
   const accessMaxAge = policy.accessTtlMinutes * 60;
   const refreshMaxAge = policy.refreshInactivityDays * 24 * 60 * 60;
-  const cookies = [formatCookie(SESSION_COOKIE_NAME, rawToken, accessMaxAge, secure)];
+  const cookies = [formatCookie(SESSION_COOKIE_NAME, rawToken, accessMaxAge, secure, crossOrigin)];
   if (rawRefreshToken) {
-    cookies.push(formatCookie(REFRESH_COOKIE_NAME, rawRefreshToken, refreshMaxAge, secure));
+    cookies.push(formatCookie(REFRESH_COOKIE_NAME, rawRefreshToken, refreshMaxAge, secure, crossOrigin));
   }
   res.setHeader('Set-Cookie', cookies);
 }
 
 function clearSessionCookie(req: Request, res: Response) {
   const secure = shouldSetSecureCookie(req);
+  const crossOrigin = shouldUseCrossOriginCookie(req, secure);
   res.setHeader('Set-Cookie', [
-    formatCookie(SESSION_COOKIE_NAME, '', 0, secure),
-    formatCookie(REFRESH_COOKIE_NAME, '', 0, secure),
+    formatCookie(SESSION_COOKIE_NAME, '', 0, secure, crossOrigin),
+    formatCookie(REFRESH_COOKIE_NAME, '', 0, secure, crossOrigin),
   ]);
 }
 
