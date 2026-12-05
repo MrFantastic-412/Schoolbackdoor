@@ -63,8 +63,10 @@ export function resolveApiBase(rawEnvUrl?: string): string {
         : '';
   const trimmed = configured.trim().replace(/\/+$/, '');
   if (!trimmed) return '/api';
-  if (trimmed.endsWith('/api')) return trimmed;
-  return `${trimmed}/api`;
+  if (/^https?:\/\/[^/\s]+/i.test(trimmed) || trimmed.startsWith('/')) {
+    return trimmed.endsWith('/api') ? trimmed : `${trimmed}/api`;
+  }
+  return '/api';
 }
 
 const API_BASE = resolveApiBase();
@@ -188,7 +190,7 @@ async function parseJsonOrThrow<T = any>(res: Response, fallbackError: string): 
       (isJson && data && typeof data.message === 'string' && data.message) ||
       '';
     if (!serverMsg && res.status === 404) {
-      const err: any = new Error('API endpoint not found (HTTP 404). Verify Vercel API routing or VITE_API_URL configuration.');
+      const err: any = new Error('API endpoint not found (HTTP 404). Verify your backend server is running and VITE_API_URL is configured correctly.');
       err.status = 404;
       err.code = 'NON_JSON_RESPONSE';
       throw err;

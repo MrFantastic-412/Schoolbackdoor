@@ -1,11 +1,16 @@
+function normalizeHttpOrigin(raw?: string): string {
+  const trimmed = String(raw || '').trim().replace(/\/+$/, '').replace(/\/api$/i, '');
+  return /^https?:\/\/[^/\s]+/i.test(trimmed) ? trimmed : '';
+}
+
 const CDN_BASE =
   typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_CDN_URL
-    ? String((import.meta as any).env.VITE_CDN_URL).trim().replace(/\/+$/, '')
+    ? normalizeHttpOrigin(String((import.meta as any).env.VITE_CDN_URL))
     : '';
 
 const API_ORIGIN =
   typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_URL
-    ? String((import.meta as any).env.VITE_API_URL).trim().replace(/\/+$/, '').replace(/\/api$/i, '')
+    ? normalizeHttpOrigin(String((import.meta as any).env.VITE_API_URL))
     : '';
 
 const SAFE_DATA_IMAGE_REGEX = /^data:image\/(jpeg|jpg|png|webp|avif);base64,[A-Za-z0-9+/=]+$/i;
