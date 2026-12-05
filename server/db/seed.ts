@@ -12,6 +12,39 @@ export function seedInitialData() {
     return; // Already seeded
   }
 
+  // In production, never seed sample students, posts, communities, chats, or ads;
+  // only ensure @THEBACKDOOR (u-admin) and @campus_mod (u-mod) exist.
+  if (process.env.NODE_ENV === 'production') {
+    const configuredAdminSecret = (
+      process.env.ADMIN_PASSWORD ||
+      process.env.SCHOOLBACKDOOR_ADMIN_PASSWORD ||
+      ''
+    ).trim();
+    const adminPasswordHash = configuredAdminSecret
+      ? hashPassword(configuredAdminSecret)
+      : UNCLAIMED_CREDENTIAL_SENTINEL;
+
+    runInTransaction(() => {
+      db.prepare(`
+        INSERT INTO users (id, matric_number, email, username, password_hash, role, status, is_verified)
+        VALUES ('u-admin', 'ADMIN/001', NULL, '@THEBACKDOOR', ?, 'admin', 'active', 0)
+      `).run(adminPasswordHash);
+      db.prepare(`
+        INSERT INTO user_profiles (
+          id, user_id, name, handle, department, school, level, hall_of_residence, campus,
+          bio, avatar_initials, avatar_bg, verified, badges_json
+        ) VALUES (
+          'p-admin', 'u-admin', 'THEBACKDOOR', '@THEBACKDOOR', 'Platform Governance & Safety',
+          'Independent Platform', 'Admin', 'Platform Desk', 'Main Platform Desk',
+          'Official Platform Governance, Safety & Announcements for Schoolbackdoor.',
+          'TB', 'bg-stone-950 text-stone-50', 1, '["Admin","Official Platform"]'
+        )
+      `).run();
+    });
+    syncDefaultModeratorAccount();
+    return;
+  }
+
   runInTransaction(() => {
     // 1. Seed Users (students/staff use random ephemeral lock hash; Admin uses ADMIN_PASSWORD env secret or unclaimed sentinel)
     const defaultStudentPassword = hashPassword(crypto.randomBytes(16).toString('hex'));
