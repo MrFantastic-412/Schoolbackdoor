@@ -3,6 +3,11 @@ const CDN_BASE =
     ? String((import.meta as any).env.VITE_CDN_URL).trim().replace(/\/+$/, '')
     : '';
 
+const API_ORIGIN =
+  typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_URL
+    ? String((import.meta as any).env.VITE_API_URL).trim().replace(/\/+$/, '').replace(/\/api$/i, '')
+    : '';
+
 const SAFE_DATA_IMAGE_REGEX = /^data:image\/(jpeg|jpg|png|webp|avif);base64,[A-Za-z0-9+/=]+$/i;
 
 /**
@@ -28,6 +33,9 @@ export function resolveMediaUrl(url?: string): string {
   }
   if (CDN_BASE && (trimmed.startsWith('/api/uploads/') || trimmed.startsWith('/assets/'))) {
     return `${CDN_BASE}${trimmed}`;
+  }
+  if (API_ORIGIN && trimmed.startsWith('/api/uploads/')) {
+    return `${API_ORIGIN}${trimmed}`;
   }
   return trimmed.startsWith('/') ? trimmed : '';
 }

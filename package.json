@@ -5,14 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "vite build",
+    "build": "vite build && npm run build:server",
+    "build:server": "node scripts/build-server.mjs",
     "start": "node server.ts",
     "test:backend": "tsx server/test/backend.test.ts",
     "test:load": "tsx server/test/loadTest.ts",
     "provision:staff": "tsx server/scripts/provisionPrivileged.ts",
     "create:privileged": "node scripts/create-privileged-user.js",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
+    "clean": "rm -rf dist server.js api/_server",
     "lint": "tsc --noEmit"
   },
   "dependencies": {

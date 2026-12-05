@@ -54,7 +54,30 @@ import {
   UserSecurityEvent,
 } from '../types';
 
-const API_BASE = '/api';
+export function resolveApiBase(rawEnvUrl?: string): string {
+  const configured =
+    rawEnvUrl !== undefined
+      ? rawEnvUrl
+      : typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_URL
+        ? String((import.meta as any).env.VITE_API_URL)
+        : '';
+  const trimmed = configured.trim().replace(/\/+$/, '');
+  if (!trimmed) return '/api';
+  if (trimmed.endsWith('/api')) return trimmed;
+  return `${trimmed}/api`;
+}
+
+const API_BASE = resolveApiBase();
+
+function isCrossOriginApi(): boolean {
+  if (!/^https?:\/\//i.test(API_BASE)) return false;
+  if (typeof window === 'undefined') return true;
+  try {
+    return new URL(API_BASE).origin !== window.location.origin;
+  } catch {
+    return true;
+  }
+}
 
 // Client-side TTL cache strictly reserved for non-PII public read endpoints
 const publicResponseCache = new Map<string, { value: unknown; expiresAt: number }>();
@@ -156,14 +179,23 @@ async function readJsonSafely<T = any>(
 
 async function parseJsonOrThrow<T = any>(res: Response, fallbackError: string): Promise<T> {
   const { isJson, data, rawText } = await readJsonSafely<any>(res);
+  const trimmed = rawText.trim();
+  const isHtml = /^<!doctype html/i.test(trimmed) || /^<html[\s>]/i.test(trimmed);
+
   if (!res.ok) {
     const serverMsg =
       (isJson && data && typeof data.error === 'string' && data.error) ||
       (isJson && data && typeof data.message === 'string' && data.message) ||
       '';
+    if (!serverMsg && res.status === 404) {
+      const err: any = new Error('API endpoint not found (HTTP 404). Verify Vercel API routing or VITE_API_URL configuration.');
+      err.status = 404;
+      err.code = 'NON_JSON_RESPONSE';
+      throw err;
+    }
     const textHint =
-      !serverMsg && rawText.trim() && !rawText.trim().startsWith('<') && rawText.trim().length < 180
-        ? `${fallbackError} (${rawText.trim()})`
+      !serverMsg && trimmed && !trimmed.startsWith('<') && trimmed.length < 180
+        ? `${fallbackError} (${trimmed})`
         : fallbackError;
     const err: any = new Error(serverMsg || textHint);
     err.status = res.status;
@@ -171,11 +203,20 @@ async function parseJsonOrThrow<T = any>(res: Response, fallbackError: string): 
       if (data.code) err.code = data.code;
       if (data.mfaRequired !== undefined) err.mfaRequired = Boolean(data.mfaRequired);
       if (data.retryAfterSeconds !== undefined) err.retryAfterSeconds = data.retryAfterSeconds;
+    } else if (!isJson) {
+      err.code = 'NON_JSON_RESPONSE';
     }
     throw err;
   }
   if (!isJson || data === null) {
-    throw new Error(`${fallbackError} (Unexpected non-JSON response from server.)`);
+    const err: any = new Error(
+      isHtml
+        ? `${fallbackError} (Server returned HTML instead of JSON. Check API routing or VITE_API_URL.)`
+        : `${fallbackError} (Unexpected non-JSON response from server.)`
+    );
+    err.status = res.status;
+    err.code = isHtml ? 'SPA_HTML_FALLBACK' : 'NON_JSON_RESPONSE';
+    throw err;
   }
   return data as T;
 }
@@ -194,7 +235,7 @@ async function refreshAccessToken(): Promise<boolean> {
     try {
       const res = await rawFetch(`${API_BASE}/auth/refresh`, {
         method: 'POST',
-        credentials: 'same-origin',
+        credentials: isCrossOriginApi() ? 'include' : 'same-origin',
         headers: { 'Content-Type': 'application/json' },
       });
       if (!res.ok) {
@@ -260,7 +301,7 @@ async function fetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<
 
   let res = await rawFetch(input, {
     ...init,
-    credentials: init.credentials ?? 'same-origin',
+    credentials: init.credentials ?? (isCrossOriginApi() ? 'include' : 'same-origin'),
     headers: buildHeaders(),
   });
 
@@ -278,7 +319,7 @@ async function fetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<
       }
       res = await rawFetch(input, {
         ...init,
-        credentials: init.credentials ?? 'same-origin',
+        credentials: init.credentials ?? (isCrossOriginApi() ? 'include' : 'same-origin'),
         headers: retryHeaders,
       });
     }
@@ -1474,7 +1515,7 @@ export const api = {
         }
 
         const url = `${API_BASE}/realtime/stream?${params.toString()}`;
-        eventSource = new EventSource(url);
+        eventSource = new EventSource(url, isCrossOriginApi() ? { withCredentials: true } : undefined);
 
         eventSource.onopen = () => {
           consecutiveSseErrors = 0;

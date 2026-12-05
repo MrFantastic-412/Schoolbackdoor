@@ -1,6 +1,10 @@
 node_modules/
 build/
 dist/
+api/_server/
+.aistudio/
+.antigravity/
+.vscode/
 coverage/
 .DS_Store
 *.log
