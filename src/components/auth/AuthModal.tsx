@@ -549,12 +549,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         title={modalTitle}
         subtitle="Schoolbackdoor · Independent Student Social Platform"
       >
-        <div className="p-5 md:p-6 space-y-4">
-          <div className="flex flex-col items-center text-center pb-1">
+        <div className="p-4 md:p-5 space-y-3">
+          <div className="flex flex-col items-center text-center">
             <div className="text-[#171613] dark:text-[#F5EFE3]">
-              <SchoolbackdoorLogo variant="dark" size="lg" />
+              <SchoolbackdoorLogo variant="dark" size="md" />
             </div>
-            <div className="font-serif font-bold text-lg text-[#171613] dark:text-[#F5EFE3] mt-1">
+            <div className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3] mt-1">
               Schoolbackdoor
             </div>
             <p className="text-xs text-[#635B52] dark:text-[#A89F95]">
@@ -790,7 +790,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           )}
 
           {mode === 'register' && (
-            <form onSubmit={handleRegister} className="space-y-3">
+            <form onSubmit={handleRegister} className="space-y-2.5">
               {/* Hidden honeypot field for automated bot filtering */}
               <div className="hidden" aria-hidden="true">
                 <label htmlFor="sb-contact-site">Website</label>
