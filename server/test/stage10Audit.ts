@@ -359,7 +359,7 @@ async function runStage10Audit() {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${regJson.token}`,
       },
-      body: JSON.stringify({ targetUserId: 'u-ayodele' }),
+      body: JSON.stringify({ targetUserId: 'u-mod' }),
     });
     const freeChatJson = (await freeChatCreateRes.json()) as any;
     assert(freeChatCreateRes.status === 200 && Boolean(freeChatJson.chatId), 'Registered student opens private chat freely');
@@ -420,7 +420,7 @@ async function runStage10Audit() {
     let rolledBack = false;
     try {
       runInTransaction(() => {
-        db.prepare(`INSERT INTO posts (id, author_id, content) VALUES ('post-rollback-test', 'u-ayodele', 'Transient rollback test')`).run();
+        db.prepare(`INSERT INTO posts (id, author_id, content) VALUES ('post-rollback-test', 'u-admin', 'Transient rollback test')`).run();
         throw new Error('Simulated mid-migration failure');
       });
     } catch {
@@ -430,7 +430,7 @@ async function runStage10Audit() {
     assert(rolledBack && beforePostCount === afterRollbackCount, 'Database transaction rollback prevented partial write');
 
     // B2: Backup creation, tampering check, restore + NDPA Tombstone Reconciliation
-    const preBackupPost = postService.createPost('u-ayodele', { content: 'Preserve me before snapshot!' });
+    const preBackupPost = postService.createPost('u-admin', { content: 'Preserve me before snapshot!' });
     const snapshot = adminSecurityService.createBackup('u-admin', 'admin');
     assert(fs.existsSync(path.join(TEST_BACKUP_DIR, snapshot.filename)), 'Backup snapshot file persisted to disk with WAL flushed');
 
