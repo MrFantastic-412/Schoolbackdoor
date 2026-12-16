@@ -10,6 +10,7 @@
     "test:backend": "tsx server/test/backend.test.ts",
     "test:load": "tsx server/test/loadTest.ts",
     "provision:staff": "tsx server/scripts/provisionPrivileged.ts",
+    "verify:db": "tsx server/scripts/verifyDb.ts",
     "create:privileged": "node scripts/create-privileged-user.js",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
@@ -17,8 +18,6 @@
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",
-    "@simplewebauthn/browser": "^14.0.0",
-    "@simplewebauthn/server": "^14.1.0",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
     "express": "^4.21.2",

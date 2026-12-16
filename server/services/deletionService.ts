@@ -267,16 +267,6 @@ export const deletionService = {
         `).run();
 
         db.prepare(`
-          DELETE FROM webauthn_challenges
-          WHERE datetime(expires_at) <= datetime('now') OR used_at IS NOT NULL
-        `).run();
-
-        db.prepare(`
-          DELETE FROM passkey_recovery_tokens
-          WHERE datetime(expires_at) <= datetime('now') OR used_at IS NOT NULL
-        `).run();
-
-        db.prepare(`
           DELETE FROM account_lockouts
           WHERE (locked_until IS NOT NULL AND datetime(locked_until) <= datetime('now', '-24 hours'))
              OR datetime(last_failed_at) < datetime('now', '-30 days')

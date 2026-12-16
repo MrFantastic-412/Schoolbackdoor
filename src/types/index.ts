@@ -398,16 +398,6 @@ export interface UserSecurityEvent {
   createdAt: string;
 }
 
-export interface PasskeySummary {
-  id: string;
-  label: string;
-  deviceType: string;
-  backedUp: boolean;
-  transports: string[];
-  createdAt: string;
-  lastUsedAt: string | null;
-}
-
 export interface BackgroundJobRecord {
   id: string;
   jobName: string;
@@ -789,9 +779,6 @@ export interface AdminSecurityOverview {
   accessTtlMinutes?: number;
   sessionMaxLifetimeDays?: number;
   maxActiveDevices?: number;
-  adminPasskeysCount?: number;
-  passkeyRecommended?: boolean;
-  passkeyRequired?: boolean;
   privilegedPolicy?: {
     accessTtlMinutes: number;
     idleTimeoutMinutes: number;

@@ -13,8 +13,7 @@ import {
   requireTermsAccepted,
 } from '../middleware/auth.js';
 import { AuthRateLimitError, authService } from '../services/authService.js';
-import { passkeyService } from '../services/passkeyService.js';
-import { getSessionPolicyForRole, SESSION_POLICY } from '../utils/security.js';
+import { getSessionPolicyForRole } from '../utils/security.js';
 import { blockService } from '../services/blockService.js';
 import { userService } from '../services/userService.js';
 import { postService } from '../services/postService.js';
@@ -187,7 +186,7 @@ function shouldUseCrossOriginCookie(req: Request, secure: boolean): boolean {
 function formatCookie(
   name: string,
   value: string,
-  maxAgeSeconds: number,
+  maxAgeSeconds: number | null,
   secure: boolean,
   crossOrigin = false
 ): string {
@@ -196,18 +195,27 @@ function formatCookie(
     'HttpOnly',
     crossOrigin && secure ? 'SameSite=None' : 'SameSite=Strict',
     'Path=/',
-    `Max-Age=${maxAgeSeconds}`,
   ];
+  if (typeof maxAgeSeconds === 'number') {
+    parts.push(`Max-Age=${maxAgeSeconds}`);
+  }
   if (secure) parts.push('Secure');
   return parts.join('; ');
 }
 
-function setSessionCookie(req: Request, res: Response, rawToken: string, rawRefreshToken?: string, role?: string) {
+function setSessionCookie(
+  req: Request,
+  res: Response,
+  rawToken: string,
+  rawRefreshToken?: string,
+  role?: string,
+  keepSignedIn = true
+) {
   const policy = getSessionPolicyForRole(role);
   const secure = shouldSetSecureCookie(req);
   const crossOrigin = shouldUseCrossOriginCookie(req, secure);
-  const accessMaxAge = policy.accessTtlMinutes * 60;
-  const refreshMaxAge = policy.refreshInactivityDays * 24 * 60 * 60;
+  const accessMaxAge = keepSignedIn ? policy.accessTtlMinutes * 60 : null;
+  const refreshMaxAge = keepSignedIn ? policy.refreshInactivityDays * 24 * 60 * 60 : null;
   const cookies = [formatCookie(SESSION_COOKIE_NAME, rawToken, accessMaxAge, secure, crossOrigin)];
   if (rawRefreshToken) {
     cookies.push(formatCookie(REFRESH_COOKIE_NAME, rawRefreshToken, refreshMaxAge, secure, crossOrigin));
@@ -256,6 +264,21 @@ apiRouter.get('/auth/challenge', (req: Request, res: Response) => {
       return;
     }
     res.status(400).json({ error: err?.message || 'Unable to issue signup challenge.' });
+  }
+});
+
+apiRouter.get('/auth/check-username', (req: Request, res: Response) => {
+  try {
+    const ip = req.ip || req.socket.remoteAddress;
+    const raw = typeof req.query.username === 'string' ? req.query.username : '';
+    res.json(authService.checkUsernameAvailability(raw, ip));
+  } catch (err: any) {
+    if (err instanceof AuthRateLimitError || err?.status === 429) {
+      res.setHeader('Retry-After', String(err.retryAfterSeconds || 300));
+      res.status(429).json({ error: err.message, retryAfterSeconds: err.retryAfterSeconds || 300 });
+      return;
+    }
+    res.status(400).json({ error: err?.message || 'Unable to check username availability.' });
   }
 });
 
@@ -324,18 +347,20 @@ apiRouter.post('/auth/register', (req: Request, res: Response) => {
 
 apiRouter.post('/auth/login', async (req: Request, res: Response) => {
   try {
-    const { username, identifier, password, mfaCode } = req.body || {};
+    const { username, identifier, password, mfaCode, keepSignedIn } = req.body || {};
+    const rememberDevice = keepSignedIn !== false;
     const loginHandle = typeof username === 'string' && username.trim() ? username : identifier;
     const ip = req.ip || req.socket.remoteAddress;
     const userAgent = req.headers['user-agent'];
     const result = authService.login(loginHandle, password, ip, userAgent, mfaCode);
     const profile = userService.getProfileByUserId(result.user.id, result.user.id, result.user.role);
     if (result.token) {
-      setSessionCookie(req, res, result.token, result.refreshToken, result.user?.role);
+      setSessionCookie(req, res, result.token, result.refreshToken, result.user?.role, rememberDevice);
     }
     const { refreshToken: _rt, ...safeResult } = result as Record<string, any>;
     res.json({
       ...safeResult,
+      keepSignedIn: rememberDevice,
       user: sanitizeAuthUserPayload(result.user),
       profile,
     });
@@ -349,28 +374,52 @@ apiRouter.post('/auth/login', async (req: Request, res: Response) => {
       await new Promise((resolve) => setTimeout(resolve, Math.min(err.progressiveDelayMs, 5000)));
     }
     const isMfaRequired = typeof err?.message === 'string' && err.message.startsWith('MFA_REQUIRED:');
-    const isPasskeyRequired = err?.code === 'PASSKEY_REQUIRED';
-    const statusCode = isMfaRequired || isPasskeyRequired ? 403 : 401;
+    const statusCode = isMfaRequired ? 403 : 401;
     res.status(statusCode).json({
       error: err.message,
       mfaRequired: isMfaRequired,
-      passkeyRequired: isPasskeyRequired,
       ...(err?.code ? { code: err.code } : {}),
     });
   }
+});
+
+apiRouter.get('/auth/session', (req: Request, res: Response) => {
+  const canRefresh = Boolean(extractRefreshToken(req));
+  if (req.user) {
+    const profile = userService.getProfileByUserId(req.user.id, req.user.id, req.user.role);
+    if (profile) {
+      res.json({
+        authenticated: true,
+        canRefresh,
+        user: sanitizeAuthUserPayload(req.user),
+        profile,
+      });
+      return;
+    }
+  }
+  res.json({
+    authenticated: false,
+    canRefresh,
+    user: null,
+    profile: null,
+  });
 });
 
 apiRouter.post('/auth/refresh', (req: Request, res: Response) => {
   try {
     const rawRefresh = extractRefreshToken(req);
     if (!rawRefresh) {
-      res.status(401).json({ error: 'Refresh session cookie is missing or expired.' });
+      res.status(401).json({
+        error: 'Refresh session cookie is missing or expired.',
+        code: 'MISSING_REFRESH_TOKEN',
+      });
       return;
     }
     const ip = req.ip || req.socket.remoteAddress;
     const userAgent = req.headers['user-agent'];
+    const rememberDevice = req.body?.keepSignedIn !== false;
     const refreshed = authService.refreshSession(rawRefresh, ip, userAgent);
-    setSessionCookie(req, res, refreshed.token, refreshed.refreshToken, refreshed.user?.role);
+    setSessionCookie(req, res, refreshed.token, refreshed.refreshToken, refreshed.user?.role, rememberDevice);
     res.json({
       token: refreshed.token,
       sessionId: refreshed.sessionId,
@@ -550,7 +599,6 @@ apiRouter.post('/auth/recovery-codes/regenerate', requireAuth, (req: Request, re
       req.headers['user-agent'],
       {
         hasRecentReauth: hasRecentReauth(req.user),
-        usePasskeyReauth: Boolean(req.body?.usePasskeyReauth),
       }
     );
     res.json(result);
@@ -567,39 +615,16 @@ apiRouter.post('/auth/recovery-codes/regenerate', requireAuth, (req: Request, re
   }
 });
 
-// --- Passkeys / WebAuthn (Stage 3C) ---
-apiRouter.get('/auth/passkeys', requireAuth, (req: Request, res: Response) => {
-  res.json({ passkeys: passkeyService.listPasskeys(req.user!.id) });
-});
-
-apiRouter.post('/auth/passkeys/register/options', requireAuth, async (req: Request, res: Response) => {
+// --- One-Time 10-Minute Device Reset Code (Generated from a Signed-In Device) ---
+apiRouter.post('/auth/device-reset-code', requireAuth, (req: Request, res: Response) => {
   try {
     const ip = req.ip || req.socket.remoteAddress;
-    const options = await passkeyService.createRegistrationOptions(
+    const result = authService.generateSignedInResetCode(
       req.user!.id,
+      req.body?.currentPassword || '',
       ip,
-      req.headers['user-agent']
-    );
-    res.json(options);
-  } catch (err: any) {
-    if (err instanceof AuthRateLimitError || err?.status === 429) {
-      res.setHeader('Retry-After', String(err.retryAfterSeconds || 900));
-      res.status(429).json({ error: err.message, retryAfterSeconds: err.retryAfterSeconds || 900 });
-      return;
-    }
-    res.status(err?.status || 400).json({ error: err?.message || 'Unable to start passkey setup.' });
-  }
-});
-
-apiRouter.post('/auth/passkeys/register/verify', requireAuth, async (req: Request, res: Response) => {
-  try {
-    const ip = req.ip || req.socket.remoteAddress;
-    const result = await passkeyService.verifyRegistration(
-      req.user!.id,
-      req.body?.response,
-      req.body?.label,
-      ip,
-      req.headers['user-agent']
+      req.headers['user-agent'],
+      { hasRecentReauth: hasRecentReauth(req.user) }
     );
     res.status(201).json(result);
   } catch (err: any) {
@@ -608,181 +633,39 @@ apiRouter.post('/auth/passkeys/register/verify', requireAuth, async (req: Reques
       res.status(429).json({ error: err.message, retryAfterSeconds: err.retryAfterSeconds || 900 });
       return;
     }
-    res.status(err?.status || 400).json({ error: err?.message || 'Passkey verification failed.' });
-  }
-});
-
-apiRouter.delete('/auth/passkeys/:id', requireAuth, (req: Request, res: Response) => {
-  try {
-    const ip = req.ip || req.socket.remoteAddress;
-    const result = passkeyService.removePasskey(req.user!.id, req.params.id, {
-      currentPassword: req.body?.currentPassword ?? req.body?.password,
-      hasRecentReauth: hasRecentReauth(req.user),
-      ipAddress: ip,
-      userAgent: req.headers['user-agent'],
-    });
-    res.json(result);
-  } catch (err: any) {
-    if (err instanceof AuthRateLimitError || err?.status === 429) {
-      res.setHeader('Retry-After', String(err.retryAfterSeconds || 900));
-      res.status(429).json({ error: err.message, retryAfterSeconds: err.retryAfterSeconds || 900 });
-      return;
-    }
     res.status(err?.status || 400).json({
-      error: err?.message || 'Unable to remove passkey.',
+      error: err?.message || 'Unable to create 10-minute reset code.',
       ...(err?.code ? { code: err.code } : {}),
     });
   }
 });
 
-apiRouter.post('/auth/passkeys/reauth/options', requireAuth, async (req: Request, res: Response) => {
-  try {
-    const ip = req.ip || req.socket.remoteAddress;
-    const options = await passkeyService.createAuthenticationOptions({
-      purpose: 'reauth',
-      userId: req.user!.id,
-      ipAddress: ip,
-    });
-    res.json(options);
-  } catch (err: any) {
-    if (err instanceof AuthRateLimitError || err?.status === 429) {
-      res.setHeader('Retry-After', String(err.retryAfterSeconds || 900));
-      res.status(429).json({ error: err.message, retryAfterSeconds: err.retryAfterSeconds || 900 });
-      return;
-    }
-    res.status(err?.status || 400).json({ error: err?.message || 'Unable to initialize passkey verification.' });
-  }
+apiRouter.delete('/auth/device-reset-code', requireAuth, (req: Request, res: Response) => {
+  const ip = req.ip || req.socket.remoteAddress;
+  res.json(authService.revokeSignedInResetCodes(req.user!.id, ip, req.headers['user-agent']));
 });
 
-apiRouter.post('/auth/passkeys/reauth/verify', requireAuth, async (req: Request, res: Response) => {
+apiRouter.post('/auth/recovery/device-code-reset', (req: Request, res: Response) => {
   try {
     const ip = req.ip || req.socket.remoteAddress;
-    const result = await passkeyService.verifyReauth(
-      req.user!.id,
-      req.body?.response,
-      ip,
-      req.headers['user-agent']
-    );
-    res.json(result);
-  } catch (err: any) {
-    if (err instanceof AuthRateLimitError || err?.status === 429) {
-      res.setHeader('Retry-After', String(err.retryAfterSeconds || 900));
-      res.status(429).json({ error: err.message, retryAfterSeconds: err.retryAfterSeconds || 900 });
-      return;
-    }
-    res.status(err?.status || 401).json({ error: err?.message || 'Passkey verification failed.' });
-  }
-});
-
-apiRouter.post('/auth/passkeys/login/options', async (req: Request, res: Response) => {
-  try {
-    const ip = req.ip || req.socket.remoteAddress;
-    const options = await passkeyService.createAuthenticationOptions({
-      purpose: 'login',
-      username: typeof req.body?.username === 'string' ? req.body.username : undefined,
-      ipAddress: ip,
-    });
-    res.json(options);
-  } catch (err: any) {
-    if (err instanceof AuthRateLimitError || err?.status === 429) {
-      res.setHeader('Retry-After', String(err.retryAfterSeconds || 900));
-      res.status(429).json({ error: err.message, retryAfterSeconds: err.retryAfterSeconds || 900 });
-      return;
-    }
-    res.status(err?.status || 400).json({ error: err?.message || 'Unable to initialize passkey sign-in.' });
-  }
-});
-
-apiRouter.post('/auth/passkeys/login/verify', async (req: Request, res: Response) => {
-  try {
-    const ip = req.ip || req.socket.remoteAddress;
-    const userAgent = req.headers['user-agent'];
-    const result = await passkeyService.verifyLogin(req.body?.response, ip, userAgent);
-    const profile = userService.getProfileByUserId(result.user.id, result.user.id, result.user.role);
-    if (result.token) {
-      setSessionCookie(req, res, result.token, result.refreshToken, result.user?.role);
-    }
-    const { refreshToken: _rt, ...safeResult } = result as Record<string, any>;
-    res.json({
-      ...safeResult,
-      user: sanitizeAuthUserPayload(result.user),
-      profile,
-    });
-  } catch (err: any) {
-    if (err instanceof AuthRateLimitError || err?.status === 429) {
-      res.setHeader('Retry-After', String(err.retryAfterSeconds || 900));
-      res.status(429).json({ error: err.message, retryAfterSeconds: err.retryAfterSeconds || 900 });
-      return;
-    }
-    res.status(err?.status || 401).json({ error: err?.message || 'Passkey sign-in failed.' });
-  }
-});
-
-apiRouter.post('/auth/passkeys/recovery/options', async (req: Request, res: Response) => {
-  try {
-    const ip = req.ip || req.socket.remoteAddress;
-    const options = await passkeyService.createAuthenticationOptions({
-      purpose: 'recovery',
-      username: typeof req.body?.username === 'string' ? req.body.username : undefined,
-      ipAddress: ip,
-    });
-    res.json(options);
-  } catch (err: any) {
-    if (err instanceof AuthRateLimitError || err?.status === 429) {
-      res.setHeader('Retry-After', String(err.retryAfterSeconds || 900));
-      res.status(429).json({ error: err.message, retryAfterSeconds: err.retryAfterSeconds || 900 });
-      return;
-    }
-    res.status(err?.status || 400).json({ error: err?.message || 'Unable to start passkey recovery.' });
-  }
-});
-
-apiRouter.post('/auth/passkeys/recovery/verify', async (req: Request, res: Response) => {
-  try {
-    const ip = req.ip || req.socket.remoteAddress;
-    const result = await passkeyService.verifyRecoveryAssertion(
-      req.body?.response,
-      ip,
-      req.headers['user-agent']
-    );
-    res.json(result);
-  } catch (err: any) {
-    if (err instanceof AuthRateLimitError || err?.status === 429) {
-      res.setHeader('Retry-After', String(err.retryAfterSeconds || 900));
-      res.status(429).json({ error: err.message, retryAfterSeconds: err.retryAfterSeconds || 900 });
-      return;
-    }
-    res.status(err?.status || 401).json({ error: err?.message || 'Passkey verification failed.' });
-  }
-});
-
-apiRouter.post('/auth/passkeys/recovery/reset', (req: Request, res: Response) => {
-  try {
-    const ip = req.ip || req.socket.remoteAddress;
-    const result = passkeyService.resetPasswordWithPasskeyRecovery({
-      recoveryToken: req.body?.recoveryToken,
-      newPassword: req.body?.newPassword,
-      confirmPassword: req.body?.confirmPassword,
+    const { username, resetCode, newPassword, confirmPassword } = req.body || {};
+    const result = authService.resetPasswordWithDeviceCode({
+      username,
+      resetCode,
+      newPassword,
+      confirmPassword,
       ipAddress: ip,
       userAgent: req.headers['user-agent'],
     });
-    const profile = userService.getProfileByUserId(result.user.id, result.user.id, result.user.role);
-    if (result.token) {
-      setSessionCookie(req, res, result.token, result.refreshToken, result.user?.role);
-    }
-    const { refreshToken: _rt, ...safeResult } = result as Record<string, any>;
-    res.json({
-      ...safeResult,
-      user: sanitizeAuthUserPayload(result.user),
-      profile,
-    });
+    clearSessionCookie(req, res);
+    res.json(result);
   } catch (err: any) {
     if (err instanceof AuthRateLimitError || err?.status === 429) {
       res.setHeader('Retry-After', String(err.retryAfterSeconds || 900));
       res.status(429).json({ error: err.message, retryAfterSeconds: err.retryAfterSeconds || 900 });
       return;
     }
-    res.status(err?.status || 400).json({ error: err?.message || 'Unable to reset password via passkey.' });
+    res.status(400).json({ error: err?.message || 'Unable to reset password.' });
   }
 });
 
@@ -808,11 +691,12 @@ apiRouter.post('/me/accept-terms', requireAuth, (req: Request, res: Response) =>
 });
 
 apiRouter.get('/me/sessions', requireAuth, (req: Request, res: Response) => {
+  const policy = getSessionPolicyForRole(req.user!.role);
   res.json({
-    maxActiveDevices: SESSION_POLICY.maxActiveDevices,
-    accessTtlMinutes: SESSION_POLICY.accessTtlMinutes,
-    refreshTtlDays: SESSION_POLICY.refreshInactivityDays,
-    maxLifetimeDays: SESSION_POLICY.sessionMaxLifetimeDays,
+    maxActiveDevices: policy.maxActiveDevices,
+    accessTtlMinutes: policy.accessTtlMinutes,
+    refreshTtlDays: policy.refreshInactivityDays,
+    maxLifetimeDays: policy.sessionMaxLifetimeDays,
     sessions: authService.getUserSessions(req.user!.id, req.sessionTokenHash),
   });
 });
@@ -2461,7 +2345,7 @@ apiRouter.post('/admin/security/sessions/revoke', requireRole('admin'), requireR
 apiRouter.get('/admin/security/sessions', requireRole('admin'), (req: Request, res: Response) => {
   const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
   res.json({
-    maxActiveDevices: SESSION_POLICY.maxActiveDevices,
+    maxActiveDevices: getSessionPolicyForRole('student').maxActiveDevices,
     sessions: adminControlService.listActiveSessionsForAdmin(limit),
   });
 });

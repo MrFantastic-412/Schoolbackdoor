@@ -10,6 +10,8 @@ import { MobileBottomNav } from './components/layout/MobileBottomNav';
 import { MobileTopBar } from './components/layout/MobileTopBar';
 import { HomePage } from './pages/HomePage';
 import { WelcomeScreen } from './components/auth/WelcomeScreen';
+import { AuthModal } from './components/auth/AuthModal';
+import { AppErrorBoundary } from './components/common/AppErrorBoundary';
 import { FeedSkeleton } from './components/common/Skeletons';
 import { GlassButton, GlassCard, GlassNotification } from './components/glass';
 import {
@@ -57,9 +59,6 @@ const PoliciesPage = lazy(() =>
 );
 const ComposeModal = lazy(() =>
   import('./components/common/ComposeModal').then((m) => ({ default: m.ComposeModal }))
-);
-const AuthModal = lazy(() =>
-  import('./components/auth/AuthModal').then((m) => ({ default: m.AuthModal }))
 );
 const UserProfileModal = lazy(() =>
   import('./components/profile/UserProfileModal').then((m) => ({ default: m.UserProfileModal }))
@@ -414,13 +413,35 @@ export default function App() {
       setFeedError(null);
       setChatsError(null);
       try {
+        const authDataPromise = api.getProfile().then(async (resolvedProfile) => {
+          if (!resolvedProfile?.userId) {
+            return {
+              profile: null as StudentProfile | null,
+              chats: [] as Conversation[],
+              notifs: [] as AppNotification[],
+            };
+          }
+          const [chats, notifs] = await Promise.all([
+            api.getChats().catch((err) => {
+              if (err?.status !== 401) {
+                setChatsError(err?.message || 'Unable to load conversations.');
+              }
+              return null;
+            }),
+            api.getNotifications(),
+          ]);
+          return {
+            profile: resolvedProfile,
+            chats,
+            notifs,
+          };
+        });
+
         const [
           paginatedPosts,
           liveNotices,
           liveCommunities,
-          liveChats,
-          liveProfile,
-          liveNotifs,
+          authData,
           livePresence,
           liveConfig,
         ] = await Promise.all([
@@ -438,17 +459,14 @@ export default function App() {
             }),
           api.getNotices(),
           api.getCommunities().catch(() => null),
-          api.getChats().catch((err) => {
-            if (err?.status !== 401) {
-              setChatsError(err?.message || 'Unable to load conversations.');
-            }
-            return null;
-          }),
-          api.getProfile(),
-          api.getNotifications(),
+          authDataPromise,
           api.getOnlinePresence(),
           api.getPlatformConfig(),
         ]);
+
+        const liveProfile = authData.profile;
+        const liveChats = authData.chats;
+        const liveNotifs = authData.notifs;
 
         if (paginatedPosts) {
           setPosts(paginatedPosts.posts);
@@ -466,6 +484,8 @@ export default function App() {
           setProfile(liveProfile);
         } else {
           setProfile(INITIAL_STUDENT_PROFILE);
+          setConversations([]);
+          setNotifications([]);
         }
         if (liveNotifs) setNotifications(liveNotifs);
         if (livePresence) setOnlinePresence(livePresence);
@@ -808,6 +828,7 @@ export default function App() {
   }, [currentTab, profile.userId, syncConversations]);
 
   useEffect(() => {
+    if (!profile.userId) return;
     const pulseHeartbeat = async () => {
       if (document.visibilityState === 'hidden') return;
       const summary = await api.sendPresenceHeartbeat();
@@ -1904,6 +1925,7 @@ export default function App() {
   const showWelcomeGate = hasLoadedSession && !profile.userId && !dismissedWelcome;
 
   return (
+    <AppErrorBoundary>
     <SavedLocationsProvider userId={profile.userId} onNotify={handleNotifyDefault}>
     <div className="min-h-dvh overflow-x-clip sb-liquid-canvas text-[#171613] dark:text-[#F5EFE3] flex flex-col md:flex-row antialiased">
       {showWelcomeGate ? (
@@ -1981,7 +2003,7 @@ export default function App() {
                 <div className="min-w-0 flex-1">
                   <span className="font-semibold">Set up your single-use recovery codes:</span>{' '}
                   <span className="text-[#635B52] dark:text-[#A89F95]">
-                    This account doesn&apos;t have recovery codes yet. Generate 10 one-time codes (or add a passkey) so you can reset a forgotten password without email or SMS.
+                    This account doesn&apos;t have recovery codes yet. Generate 10 one-time codes so you can reset a forgotten password without email or SMS.
                   </span>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -2227,15 +2249,6 @@ export default function App() {
           />
         )}
 
-        {isAuthModalOpen && (
-          <AuthModal
-            isOpen={isAuthModalOpen}
-            onClose={handleCloseAuth}
-            onAuthSuccess={handleAuthSuccess}
-            initialMode={authModalMode}
-          />
-        )}
-
         {viewingUserId && (
           <UserProfileModal
             userId={viewingUserId}
@@ -2251,6 +2264,15 @@ export default function App() {
         )}
       </Suspense>
 
+      {isAuthModalOpen && (
+        <AuthModal
+          isOpen={isAuthModalOpen}
+          onClose={handleCloseAuth}
+          onAuthSuccess={handleAuthSuccess}
+          initialMode={authModalMode}
+        />
+      )}
+
       <GlassNotification
         message={toastState?.message || null}
         tone={toastState?.tone || 'default'}
@@ -2258,5 +2280,6 @@ export default function App() {
       />
     </div>
     </SavedLocationsProvider>
+    </AppErrorBoundary>
   );
 }

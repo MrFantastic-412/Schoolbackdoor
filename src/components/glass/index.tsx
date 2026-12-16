@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, X } from 'lucide-react';
+import { AlertCircle, Check, CheckCircle2, Circle, Eye, EyeOff, Lock, ShieldCheck, X } from 'lucide-react';
 import { triggerHaptic } from '../../utils/haptics';
+import { evaluatePasswordStrength } from '../../utils/passwordStrength';
 
 let openModalStackCount = 0;
 let previousBodyOverflow = '';
@@ -106,6 +107,7 @@ export const GlassButton: React.FC<GlassButtonProps> = ({
 
 interface GlassInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: string;
+  labelRight?: React.ReactNode;
   leftIcon?: React.ReactNode;
   rightSlot?: React.ReactNode;
   errorText?: string;
@@ -113,6 +115,7 @@ interface GlassInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
 
 export const GlassInput: React.FC<GlassInputProps> = ({
   label,
+  labelRight,
   leftIcon,
   rightSlot,
   errorText,
@@ -124,13 +127,20 @@ export const GlassInput: React.FC<GlassInputProps> = ({
   const inputId = id || (label ? `sb-input-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${generatedId}` : undefined);
   return (
     <div className="w-full">
-      {label && (
-        <label
-          htmlFor={inputId}
-          className="block text-[11px] font-semibold tracking-wide text-[#635B52] dark:text-[#A89F95] uppercase mb-1.5"
-        >
-          {label}
-        </label>
+      {(label || labelRight) && (
+        <div className="flex items-center justify-between gap-2 mb-1.5">
+          {label ? (
+            <label
+              htmlFor={inputId}
+              className="block text-[11px] font-semibold tracking-wide text-[#635B52] dark:text-[#A89F95] uppercase"
+            >
+              {label}
+            </label>
+          ) : (
+            <span />
+          )}
+          {labelRight}
+        </div>
       )}
       <div className="relative flex items-center">
         {leftIcon && (
@@ -153,6 +163,216 @@ export const GlassInput: React.FC<GlassInputProps> = ({
         <p className="mt-1 text-[11px] font-medium text-[#171613] dark:text-[#F5EFE3] bg-[#F6E2E6] dark:bg-[#D98BA5]/20 border border-[#D98BA5]/45 px-2.5 py-1 rounded-lg">
           {errorText}
         </p>
+      )}
+    </div>
+  );
+};
+
+interface GlassPasswordInputProps extends Omit<GlassInputProps, 'type' | 'rightSlot'> {
+  value: string;
+  showStrengthFeedback?: boolean;
+  strengthUsername?: string;
+  showFeedbackWhenFocused?: boolean;
+  visible?: boolean;
+  onVisibleChange?: (visible: boolean) => void;
+}
+
+export const GlassPasswordInput: React.FC<GlassPasswordInputProps> = ({
+  value,
+  showStrengthFeedback = false,
+  strengthUsername,
+  showFeedbackWhenFocused = true,
+  visible: controlledVisible,
+  onVisibleChange,
+  leftIcon,
+  onFocus,
+  onBlur,
+  'aria-describedby': ariaDescribedBy,
+  ...props
+}) => {
+  const [internalVisible, setInternalVisible] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
+  const feedbackId = useId();
+
+  const isVisible = controlledVisible !== undefined ? controlledVisible : internalVisible;
+  const toggleVisible = () => {
+    triggerHaptic('tap');
+    const next = !isVisible;
+    if (onVisibleChange) {
+      onVisibleChange(next);
+    } else {
+      setInternalVisible(next);
+    }
+  };
+
+  const status = showStrengthFeedback ? evaluatePasswordStrength(value, strengthUsername) : null;
+  const shouldShowFeedback =
+    Boolean(showStrengthFeedback && status) && (value.length > 0 || (showFeedbackWhenFocused && isFocused));
+
+  const barColorClass =
+    !status || status.length < status.minLength
+      ? 'bg-[#9E4B68] dark:bg-[#E5A4BA]'
+      : status.score === 1
+      ? 'bg-[#9E4B68] dark:bg-[#E5A4BA]'
+      : status.score === 2
+      ? 'bg-[#B45309] dark:bg-[#F59E0B]'
+      : status.score === 3
+      ? 'bg-[#2D6A4F] dark:bg-[#34D399]'
+      : 'bg-[#1B5E3A] dark:bg-[#6EE7B7]';
+
+  const statusTextClass =
+    !status || status.length === 0
+      ? 'text-[#635B52] dark:text-[#A89F95]'
+      : status.length < status.minLength || status.score === 1
+      ? 'text-[#9E4B68] dark:text-[#E5A4BA]'
+      : status.score === 2
+      ? 'text-[#9A4708] dark:text-[#FBBF24]'
+      : 'text-[#1B5E3A] dark:text-[#6EE7B7]';
+
+  const describedBy = [ariaDescribedBy, shouldShowFeedback ? feedbackId : undefined]
+    .filter(Boolean)
+    .join(' ') || undefined;
+
+  return (
+    <div className="w-full">
+      <GlassInput
+        type={isVisible ? 'text' : 'password'}
+        value={value}
+        leftIcon={leftIcon === undefined ? <Lock className="w-4 h-4" /> : leftIcon}
+        aria-describedby={describedBy}
+        onFocus={(e) => {
+          setIsFocused(true);
+          onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          setIsFocused(false);
+          onBlur?.(e);
+        }}
+        rightSlot={
+          <button
+            type="button"
+            onClick={toggleVisible}
+            aria-label={isVisible ? 'Hide password' : 'Show password'}
+            aria-pressed={isVisible}
+            className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] transition-colors cursor-pointer"
+          >
+            {isVisible ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+          </button>
+        }
+        {...props}
+      />
+
+      {shouldShowFeedback && status && (
+        <div
+          id={feedbackId}
+          aria-live="polite"
+          className="mt-2 p-2.5 rounded-xl glass-subtle border border-[#171613]/10 dark:border-white/10 space-y-2 transition-all duration-150"
+        >
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <div className={`flex items-center gap-1.5 font-semibold min-w-0 ${statusTextClass}`}>
+              {status.length === 0 ? (
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              ) : status.valid ? (
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              ) : (
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              )}
+              <span className="truncate">
+                {status.length === 0
+                  ? `Minimum ${status.minLength} characters required`
+                  : status.length < status.minLength
+                  ? `Too short — add ${status.remainingChars} more char${status.remainingChars === 1 ? '' : 's'}`
+                  : status.warning
+                  ? `${status.strengthLabel} — fix warning`
+                  : status.valid
+                  ? `${status.strengthLabel} — meets ${status.minLength}+ char rule`
+                  : `${status.strengthLabel} — add missing rules`}
+              </span>
+            </div>
+
+            <span
+              className={`font-mono text-[11px] tabular-nums shrink-0 inline-flex items-center gap-1 ${
+                status.length >= status.minLength && status.length <= status.maxLength
+                  ? 'text-[#1B5E3A] dark:text-[#6EE7B7] font-semibold'
+                  : 'text-[#635B52] dark:text-[#A89F95]'
+              }`}
+            >
+              {status.length >= status.minLength && status.length <= status.maxLength && (
+                <Check className="w-3 h-3 shrink-0" aria-hidden="true" />
+              )}
+              <span>
+                {status.length}/{status.minLength} min
+              </span>
+            </span>
+          </div>
+
+          <div
+            className="grid grid-cols-4 gap-1.5 h-1.5"
+            role="progressbar"
+            aria-label="Password strength"
+            aria-valuemin={0}
+            aria-valuemax={4}
+            aria-valuenow={status.score}
+          >
+            {[0, 1, 2, 3].map((segmentIdx) => {
+              if (segmentIdx === 0 && status.length > 0 && status.length < status.minLength) {
+                const pct = Math.max(12, Math.round(status.minLengthProgress * 100));
+                return (
+                  <div
+                    key={segmentIdx}
+                    className="h-full rounded-full bg-[#171613]/10 dark:bg-white/12 overflow-hidden"
+                  >
+                    <div
+                      className={`h-full rounded-full transition-all duration-150 ${barColorClass}`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                );
+              }
+              const active = status.length >= status.minLength && status.score >= segmentIdx + 1;
+              return (
+                <div
+                  key={segmentIdx}
+                  className={`h-full rounded-full transition-colors duration-150 ${
+                    active ? barColorClass : 'bg-[#171613]/10 dark:bg-white/12'
+                  }`}
+                />
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-2 gap-x-2.5 gap-y-1">
+            {status.checks.map((item) => (
+              <div
+                key={item.id}
+                className={`text-[11px] flex items-center gap-1.5 ${
+                  item.met
+                    ? 'text-[#171613] dark:text-[#F5EFE3] font-medium'
+                    : 'text-[#635B52] dark:text-[#A89F95]'
+                }`}
+              >
+                {item.met ? (
+                  <Check className="w-3.5 h-3.5 text-[#1B5E3A] dark:text-[#6EE7B7] shrink-0" aria-hidden="true" />
+                ) : (
+                  <Circle className="w-3 h-3 text-[#635B52]/65 dark:text-[#A89F95]/65 shrink-0" aria-hidden="true" />
+                )}
+                <span className="truncate">{item.label}</span>
+                {item.id === 'minLength' && !item.met && (
+                  <span className="font-mono text-[10px] tabular-nums text-[#9E4B68] dark:text-[#E5A4BA] shrink-0">
+                    ({item.detail})
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {status.warning && (
+            <div className="pt-0.5 flex items-start gap-1.5 text-[11px] font-medium text-[#9E4B68] dark:text-[#E5A4BA]">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{status.warning}</span>
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

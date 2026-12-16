@@ -12,9 +12,9 @@ export function seedInitialData() {
     return; // Already seeded
   }
 
-  // In production, never seed sample students, posts, communities, chats, or ads;
-  // only ensure @THEBACKDOOR (u-admin) and @campus_mod (u-mod) exist.
-  if (process.env.NODE_ENV === 'production') {
+  // Never seed sample students, posts, communities, chats, or ads by default
+  // (only ensure @THEBACKDOOR and @campus_mod exist unless SCHOOLBACKDOOR_SEED_DEMO=1 for isolated tests).
+  if (process.env.NODE_ENV === 'production' || process.env.SCHOOLBACKDOOR_SEED_DEMO !== '1') {
     const configuredAdminSecret = (
       process.env.ADMIN_PASSWORD ||
       process.env.SCHOOLBACKDOOR_ADMIN_PASSWORD ||

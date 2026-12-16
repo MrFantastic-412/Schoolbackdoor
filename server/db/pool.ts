@@ -28,6 +28,7 @@ export class SqliteConnectionPool {
 
   private openReadOnlyConnection(): DatabaseSync {
     const ro = new DatabaseSync(this.dbPath, { readOnly: true });
+    ro.exec('PRAGMA foreign_keys = ON;');
     ro.exec('PRAGMA query_only = ON;');
     ro.exec('PRAGMA busy_timeout = 5000;');
     ro.exec('PRAGMA temp_store = MEMORY;');

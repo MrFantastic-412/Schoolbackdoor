@@ -13,6 +13,7 @@ const TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'schoolbackdoor-mentions-t
 process.env.SCHOOLBACKDOOR_DB_PATH = path.join(TMP_DIR, 'mentions.db');
 process.env.SCHOOLBACKDOOR_BACKUP_DIR = path.join(TMP_DIR, 'backups');
 process.env.SCHOOLBACKDOOR_UPLOADS_DIR = path.join(TMP_DIR, 'uploads');
+process.env.SCHOOLBACKDOOR_SEED_DEMO = '1';
 
 function cleanupTempDir() {
   try {

@@ -49,7 +49,6 @@ import {
   PaymentRecordsResponse,
   SavedLocation,
   LocationSearchHistoryItem,
-  PasskeySummary,
   RecoveryCodeStatus,
   UserSecurityEvent,
 } from '../types';
@@ -183,24 +182,45 @@ async function parseJsonOrThrow<T = any>(res: Response, fallbackError: string): 
   const { isJson, data, rawText } = await readJsonSafely<any>(res);
   const trimmed = rawText.trim();
   const isHtml = /^<!doctype html/i.test(trimmed) || /^<html[\s>]/i.test(trimmed);
+  const headerReqId = res.headers.get('x-request-id') || undefined;
+  const serverRequestId =
+    (isJson && data && typeof data.requestId === 'string' && data.requestId) || headerReqId;
 
   if (!res.ok) {
     const serverMsg =
       (isJson && data && typeof data.error === 'string' && data.error) ||
       (isJson && data && typeof data.message === 'string' && data.message) ||
       '';
-    if (!serverMsg && res.status === 404) {
-      const err: any = new Error('API endpoint not found (HTTP 404). Verify your backend server is running and VITE_API_URL is configured correctly.');
-      err.status = 404;
-      err.code = 'NON_JSON_RESPONSE';
+    if (!serverMsg && (res.status === 404 || res.status === 405)) {
+      const err: any = new Error(
+        `API endpoint ${res.status === 405 ? 'rejected POST (HTTP 405 — static host without backend)' : 'not found (HTTP 404)'}. Verify your Node backend is deployed and VITE_API_URL is configured.`
+      );
+      err.status = res.status;
+      err.code = isHtml ? 'SPA_HTML_FALLBACK' : 'NON_JSON_RESPONSE';
+      if (serverRequestId) err.requestId = serverRequestId;
       throw err;
     }
-    const textHint =
-      !serverMsg && trimmed && !trimmed.startsWith('<') && trimmed.length < 180
-        ? `${fallbackError} (${trimmed})`
-        : fallbackError;
-    const err: any = new Error(serverMsg || textHint);
+    if (!isJson && (isHtml || res.status >= 502)) {
+      const err: any = new Error(
+        isHtml
+          ? `${fallbackError} (Server returned HTML instead of JSON. Check API routing or VITE_API_URL.)`
+          : `Service unavailable (HTTP ${res.status}). Check that your Node backend is running and reachable.`
+      );
+      err.status = res.status;
+      err.code = isHtml ? 'SPA_HTML_FALLBACK' : 'BACKEND_UNREACHABLE';
+      if (serverRequestId) err.requestId = serverRequestId;
+      throw err;
+    }
+    const baseMsg =
+      serverMsg ||
+      (trimmed && !trimmed.startsWith('<') && trimmed.length < 180 ? `${fallbackError} (${trimmed})` : fallbackError);
+    const withRef =
+      res.status >= 500 && serverRequestId && !baseMsg.includes(serverRequestId)
+        ? `${baseMsg} (Ref: ${serverRequestId})`
+        : baseMsg;
+    const err: any = new Error(withRef);
     err.status = res.status;
+    if (serverRequestId) err.requestId = serverRequestId;
     if (isJson && data) {
       if (data.code) err.code = data.code;
       if (data.mfaRequired !== undefined) err.mfaRequired = Boolean(data.mfaRequired);
@@ -218,6 +238,7 @@ async function parseJsonOrThrow<T = any>(res: Response, fallbackError: string): 
     );
     err.status = res.status;
     err.code = isHtml ? 'SPA_HTML_FALLBACK' : 'NON_JSON_RESPONSE';
+    if (serverRequestId) err.requestId = serverRequestId;
     throw err;
   }
   return data as T;
@@ -230,15 +251,43 @@ async function parseJsonOrFallback<T>(res: Response, fallbackValue: T): Promise<
   return data;
 }
 
+const EPHEMERAL_SESSION_STORAGE_KEY = 'sb_ephemeral_session';
+
+function readKeepSignedInPreference(): boolean {
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage.getItem(EPHEMERAL_SESSION_STORAGE_KEY) === '1') {
+      return false;
+    }
+  } catch {
+    // ignore storage failures
+  }
+  return true;
+}
+
+function writeKeepSignedInPreference(keepSignedIn: boolean) {
+  try {
+    if (typeof window === 'undefined') return;
+    if (keepSignedIn) {
+      window.sessionStorage.removeItem(EPHEMERAL_SESSION_STORAGE_KEY);
+    } else {
+      window.sessionStorage.setItem(EPHEMERAL_SESSION_STORAGE_KEY, '1');
+    }
+  } catch {
+    // ignore storage failures
+  }
+}
+
 async function refreshAccessToken(): Promise<boolean> {
   if (Date.now() < noRefreshCooldownUntil) return false;
   if (refreshPromise) return refreshPromise;
   refreshPromise = (async () => {
     try {
+      const keepSignedIn = readKeepSignedInPreference();
       const res = await rawFetch(`${API_BASE}/auth/refresh`, {
         method: 'POST',
         credentials: isCrossOriginApi() ? 'include' : 'same-origin',
         headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ keepSignedIn }),
       });
       if (!res.ok) {
         inMemoryAuthToken = null;
@@ -269,12 +318,12 @@ async function refreshAccessToken(): Promise<boolean> {
 const SKIP_REFRESH_PATHS = [
   '/auth/login',
   '/auth/register',
+  '/auth/check-username',
   '/auth/challenge',
   '/auth/refresh',
   '/auth/logout',
   '/auth/recovery/reset',
-  '/auth/passkeys/login',
-  '/auth/passkeys/recovery',
+  '/auth/recovery/device-code-reset',
   '/auth/setup-status',
   '/auth/setup-admin',
 ];
@@ -301,11 +350,21 @@ async function fetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<
     return merged;
   };
 
-  let res = await rawFetch(input, {
-    ...init,
-    credentials: init.credentials ?? (isCrossOriginApi() ? 'include' : 'same-origin'),
-    headers: buildHeaders(),
-  });
+  let res: Response;
+  try {
+    res = await rawFetch(input, {
+      ...init,
+      credentials: init.credentials ?? (isCrossOriginApi() ? 'include' : 'same-origin'),
+      headers: buildHeaders(),
+    });
+  } catch (networkErr: any) {
+    if (networkErr?.name === 'AbortError') throw networkErr;
+    const err: any = new Error(
+      'Unable to reach the API server. Check your network connection, VITE_API_URL, and backend CORS/ALLOWED_ORIGINS settings.'
+    );
+    err.code = 'NETWORK_OR_CORS_ERROR';
+    throw err;
+  }
 
   const shouldAttemptRefresh =
     res.status === 401 &&
@@ -319,11 +378,20 @@ async function fetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<
       if (inMemoryAuthToken) {
         retryHeaders['Authorization'] = `Bearer ${inMemoryAuthToken}`;
       }
-      res = await rawFetch(input, {
-        ...init,
-        credentials: init.credentials ?? (isCrossOriginApi() ? 'include' : 'same-origin'),
-        headers: retryHeaders,
-      });
+      try {
+        res = await rawFetch(input, {
+          ...init,
+          credentials: init.credentials ?? (isCrossOriginApi() ? 'include' : 'same-origin'),
+          headers: retryHeaders,
+        });
+      } catch (networkErr: any) {
+        if (networkErr?.name === 'AbortError') throw networkErr;
+        const err: any = new Error(
+          'Unable to reach the API server. Check your network connection, VITE_API_URL, and backend CORS/ALLOWED_ORIGINS settings.'
+        );
+        err.code = 'NETWORK_OR_CORS_ERROR';
+        throw err;
+      }
     }
   }
 
@@ -396,13 +464,14 @@ export const api = {
     }
   },
 
-  async claimFirstRunAdmin(password: string, confirmPassword: string) {
+  async claimFirstRunAdmin(password: string, confirmPassword?: string) {
     const res = await fetch(`${API_BASE}/auth/setup-admin`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password, confirmPassword }),
+      body: JSON.stringify(confirmPassword !== undefined ? { password, confirmPassword } : { password }),
     });
     const result = await parseJsonOrThrow<any>(res, 'Unable to complete initial Admin setup.');
+    writeKeepSignedInPreference(true);
     if (result.token) {
       this.setToken(result.token);
     } else {
@@ -411,10 +480,20 @@ export const api = {
     return result;
   },
 
+  async checkUsernameAvailability(username: string): Promise<{
+    available: boolean;
+    normalized: string;
+    valid: boolean;
+    reason?: string;
+  }> {
+    const res = await fetch(`${API_BASE}/auth/check-username?username=${encodeURIComponent(username)}`);
+    return parseJsonOrThrow(res, 'Unable to check username availability.');
+  },
+
   async register(data: {
     username: string;
     password: string;
-    confirmPassword: string;
+    confirmPassword?: string;
     acceptTerms: boolean;
     idempotencyKey?: string;
     botChallengeId: string;
@@ -440,6 +519,7 @@ export const api = {
       body: JSON.stringify(data),
     });
     const result = await parseJsonOrThrow<any>(res, 'Registration failed.');
+    writeKeepSignedInPreference(true);
     if (result.token) {
       this.setToken(result.token);
     } else {
@@ -462,13 +542,14 @@ export const api = {
     }
   },
 
-  async login(username: string, password: string, mfaCode?: string) {
+  async login(username: string, password: string, mfaCode?: string, keepSignedIn = true) {
     const res = await fetch(`${API_BASE}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password, mfaCode }),
+      body: JSON.stringify({ username, password, mfaCode, keepSignedIn }),
     });
     const result = await parseJsonOrThrow<any>(res, 'Authentication failed.');
+    writeKeepSignedInPreference(keepSignedIn);
     if (result.token) {
       this.setToken(result.token);
     } else {
@@ -489,6 +570,7 @@ export const api = {
         body: JSON.stringify({ clientId: getOrCreateTabClientId() }),
       });
     } finally {
+      writeKeepSignedInPreference(true);
       this.clearToken();
     }
     return { success: true };
@@ -531,12 +613,12 @@ export const api = {
     }
   },
 
-  // --- Password Recovery & Single-Use Recovery Codes ---
+  // --- Password Recovery, Single-Use Recovery Codes & 10-Minute Device Reset Codes ---
   async resetPasswordWithRecoveryCode(data: {
     username: string;
     recoveryCode: string;
     newPassword: string;
-    confirmPassword: string;
+    confirmPassword?: string;
   }): Promise<{ success: boolean; message: string }> {
     const res = await fetch(`${API_BASE}/auth/recovery/reset`, {
       method: 'POST',
@@ -554,8 +636,7 @@ export const api = {
   },
 
   async regenerateRecoveryCodes(
-    currentPassword?: string,
-    usePasskeyReauth = false
+    currentPassword?: string
   ): Promise<{
     success: boolean;
     recoveryCodes: string[];
@@ -567,144 +648,79 @@ export const api = {
     const res = await fetch(`${API_BASE}/auth/recovery-codes/regenerate`, {
       method: 'POST',
       headers: getAuthHeaders(),
-      body: JSON.stringify({
-        ...(currentPassword ? { currentPassword } : {}),
-        ...(usePasskeyReauth ? { usePasskeyReauth: true } : {}),
-      }),
+      body: JSON.stringify(currentPassword ? { currentPassword } : {}),
     });
     return parseJsonOrThrow(res, 'Unable to regenerate recovery codes.');
   },
 
-  // --- Passkeys / WebAuthn (Stage 3C) ---
-  async listPasskeys(): Promise<PasskeySummary[]> {
-    const res = await fetch(`${API_BASE}/auth/passkeys`, {
-      headers: getAuthHeaders(),
-    });
-    const data = await parseJsonOrThrow<{ passkeys: PasskeySummary[] }>(res, 'Unable to load passkeys.');
-    return Array.isArray(data?.passkeys) ? data.passkeys : [];
-  },
-
-  async getPasskeyRegisterOptions(): Promise<any> {
-    const res = await fetch(`${API_BASE}/auth/passkeys/register/options`, {
+  async generateDeviceResetCode(currentPassword?: string): Promise<{
+    code: string;
+    expiresAt: string;
+    ttlSeconds: number;
+  }> {
+    const res = await fetch(`${API_BASE}/auth/device-reset-code`, {
       method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify({}),
-    });
-    return parseJsonOrThrow(res, 'Unable to start passkey registration.');
-  },
-
-  async verifyPasskeyRegister(response: any, label?: string): Promise<{ verified: boolean; passkey: PasskeySummary }> {
-    const res = await fetch(`${API_BASE}/auth/passkeys/register/verify`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ response, label }),
-    });
-    return parseJsonOrThrow(res, 'Unable to verify new passkey.');
-  },
-
-  async deletePasskey(id: string, currentPassword?: string): Promise<{ success: boolean; removedId: string; message: string }> {
-    const res = await fetch(`${API_BASE}/auth/passkeys/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
       headers: getAuthHeaders(),
       body: JSON.stringify(currentPassword ? { currentPassword } : {}),
     });
-    return parseJsonOrThrow(res, 'Unable to remove passkey.');
+    return parseJsonOrThrow(res, 'Unable to create 10-minute reset code.');
   },
 
-  async getPasskeyReauthOptions(): Promise<any> {
-    const res = await fetch(`${API_BASE}/auth/passkeys/reauth/options`, {
-      method: 'POST',
+  async revokeDeviceResetCode(): Promise<{ success: boolean; revokedCount: number }> {
+    const res = await fetch(`${API_BASE}/auth/device-reset-code`, {
+      method: 'DELETE',
       headers: getAuthHeaders(),
-      body: JSON.stringify({}),
     });
-    return parseJsonOrThrow(res, 'Unable to initialize passkey verification.');
+    return parseJsonOrThrow(res, 'Unable to revoke active reset codes.');
   },
 
-  async verifyPasskeyReauth(response: any): Promise<{ success: boolean; lastReauthenticatedAt: string }> {
-    const res = await fetch(`${API_BASE}/auth/passkeys/reauth/verify`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ response }),
-    });
-    return parseJsonOrThrow(res, 'Passkey verification failed.');
-  },
-
-  async getPasskeyLoginOptions(username?: string): Promise<any> {
-    const res = await fetch(`${API_BASE}/auth/passkeys/login/options`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(username?.trim() ? { username: username.trim() } : {}),
-    });
-    return parseJsonOrThrow(res, 'Unable to initialize passkey sign-in.');
-  },
-
-  async verifyPasskeyLogin(response: any) {
-    const res = await fetch(`${API_BASE}/auth/passkeys/login/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ response }),
-    });
-    const result = await parseJsonOrThrow<any>(res, 'Passkey sign-in failed.');
-    if (result.token) {
-      this.setToken(result.token);
-    } else {
-      hasKnownSession = true;
-    }
-    return result;
-  },
-
-  async getPasskeyRecoveryOptions(username?: string): Promise<any> {
-    const res = await fetch(`${API_BASE}/auth/passkeys/recovery/options`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(username?.trim() ? { username: username.trim() } : {}),
-    });
-    return parseJsonOrThrow(res, 'Unable to initialize passkey recovery.');
-  },
-
-  async verifyPasskeyRecovery(response: any): Promise<{
-    verified: boolean;
-    recoveryToken: string;
-    expiresAt: string;
+  async resetPasswordWithDeviceCode(data: {
     username: string;
-  }> {
-    const res = await fetch(`${API_BASE}/auth/passkeys/recovery/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ response }),
-    });
-    return parseJsonOrThrow(res, 'Passkey verification failed.');
-  },
-
-  async resetPasswordWithPasskeyRecovery(data: {
-    recoveryToken: string;
+    resetCode: string;
     newPassword: string;
-    confirmPassword: string;
-  }) {
-    const res = await fetch(`${API_BASE}/auth/passkeys/recovery/reset`, {
+    confirmPassword?: string;
+  }): Promise<{ success: boolean; message: string }> {
+    const res = await fetch(`${API_BASE}/auth/recovery/device-code-reset`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     });
-    const result = await parseJsonOrThrow<any>(res, 'Unable to reset password with passkey.');
-    if (result.token) {
-      this.setToken(result.token);
-    } else {
-      hasKnownSession = true;
-    }
-    return result;
+    return parseJsonOrThrow(res, 'Unable to reset password.');
   },
 
   // --- Profile & Multi-Device Session Controls ---
   async getProfile(): Promise<StudentProfile | null> {
     try {
-      const res = await fetch(`${API_BASE}/me`, { headers: getAuthHeaders() });
-      const data = await parseJsonOrFallback<any>(res, null);
-      if (!data) return null;
-      if (data?.profile?.userId) {
-        hasKnownSession = true;
+      const sessionRes = await fetch(`${API_BASE}/auth/session`, { headers: getAuthHeaders() });
+      if (sessionRes.status === 404) {
+        const res = await fetch(`${API_BASE}/me`, { headers: getAuthHeaders() });
+        const data = await parseJsonOrFallback<any>(res, null);
+        if (!data) return null;
+        if (data?.profile?.userId) {
+          hasKnownSession = true;
+        }
+        return data.profile;
       }
-      return data.profile;
+      const sessionData = await parseJsonOrFallback<any>(sessionRes, null);
+      if (!sessionData) return null;
+      if (sessionData.authenticated && sessionData.profile?.userId) {
+        hasKnownSession = true;
+        return sessionData.profile;
+      }
+      if (!sessionData.authenticated && sessionData.canRefresh) {
+        const refreshed = await refreshAccessToken();
+        if (refreshed) {
+          const meRes = await fetch(`${API_BASE}/me`, { headers: getAuthHeaders() });
+          const meData = await parseJsonOrFallback<any>(meRes, null);
+          if (meData?.profile?.userId) {
+            hasKnownSession = true;
+            return meData.profile;
+          }
+        }
+      }
+      inMemoryAuthToken = null;
+      hasKnownSession = false;
+      return null;
     } catch {
       return null;
     }

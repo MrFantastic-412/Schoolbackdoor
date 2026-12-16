@@ -12,6 +12,7 @@ const TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'schoolbackdoor-test-'));
 process.env.SCHOOLBACKDOOR_DB_PATH = path.join(TMP_DIR, 'test.db');
 process.env.SCHOOLBACKDOOR_BACKUP_DIR = path.join(TMP_DIR, 'backups');
 process.env.SCHOOLBACKDOOR_UPLOADS_DIR = path.join(TMP_DIR, 'uploads');
+process.env.SCHOOLBACKDOOR_SEED_DEMO = '1';
 
 function cleanupTempDir() {
   try {
@@ -2231,19 +2232,18 @@ async function runTests() {
     }
     assert(jsExtRejected && svgExtRejected, 'fileService.externalizeImages rejects javascript: and SVG data: URLs');
 
-    // 28c: Strong password enforcement (length + complexity + weak blocklist) on register & recovery reset
+    // 28c: Strong password enforcement (10+ char length + complexity + weak blocklist) on register & recovery reset
     const shortPwdRegRes = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         username: `@short_${gUniq}`,
-        password: '1234567',
-        confirmPassword: '1234567',
+        password: 'Abcdef1!9',
         acceptTerms: true,
         ...(await fetchSolvedChallenge(baseUrl)),
       }),
     });
-    assert(shortPwdRegRes.status === 400, `POST /api/auth/register enforces >=8 char passwords (${shortPwdRegRes.status})`);
+    assert(shortPwdRegRes.status === 400, `POST /api/auth/register enforces >=10 char passwords (${shortPwdRegRes.status})`);
 
     const weakPwdRegRes = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
@@ -2251,7 +2251,6 @@ async function runTests() {
       body: JSON.stringify({
         username: `@weak_${gUniq}`,
         password: 'Password123',
-        confirmPassword: 'Password123',
         acceptTerms: true,
         ...(await fetchSolvedChallenge(baseUrl)),
       }),
@@ -2263,8 +2262,7 @@ async function runTests() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         username: `@common_${gUniq}`,
-        password: 'Qwerty123!',
-        confirmPassword: 'Qwerty123!',
+        password: 'Qwerty1234!',
         acceptTerms: true,
         ...(await fetchSolvedChallenge(baseUrl)),
       }),
@@ -2276,13 +2274,12 @@ async function runTests() {
       authService.resetPasswordWithRecoveryCode({
         username: socialHandle,
         recoveryCode: validRegBody.recoveryCodes[0],
-        newPassword: 'short7',
-        confirmPassword: 'short7',
+        newPassword: 'Short9!aB',
       });
     } catch (e: any) {
-      shortResetRejected = String(e?.message || '').includes('8 characters');
+      shortResetRejected = String(e?.message || '').includes('10 characters');
     }
-    assert(shortResetRejected, 'authService.resetPasswordWithRecoveryCode enforces >=8 char strong passwords');
+    assert(shortResetRejected, 'authService.resetPasswordWithRecoveryCode enforces >=10 char strong passwords');
 
     // 28d: Recovery-code reset brute-force rate limit (HTTP 429 after 5 bad attempts)
     let recoveryLocked429 = false;
@@ -4798,476 +4795,151 @@ async function runTests() {
     );
 
     // =========================================================================
-    // 36. STAGE 3C: PASSKEYS (WEBAUTHN) REGISTRATION, LOGIN, COUNTER & RECOVERY
+    // 36. SIMPLIFIED AUTH, USERNAME CHECK, KEEP-SIGNED-IN & 10-MINUTE DEVICE RESET CODE
     // =========================================================================
-    console.log('\n--- 36. Testing Stage 3C Passkeys (WebAuthn) Ceremonies, Counter Protection, Re-Auth & Method B Recovery ---');
+    console.log('\n--- 36. Testing Simplified Auth, Username Availability, Keep-Signed-In & 10-Minute Device Reset Codes ---');
 
-    const cborBytes = (buf: Buffer): Buffer => {
-      if (buf.length < 24) return Buffer.concat([Buffer.from([0x40 | buf.length]), buf]);
-      if (buf.length < 256) return Buffer.concat([Buffer.from([0x58, buf.length]), buf]);
-      const hdr = Buffer.alloc(3);
-      hdr[0] = 0x59;
-      hdr.writeUInt16BE(buf.length, 1);
-      return Buffer.concat([hdr, buf]);
-    };
-    const cborText = (str: string): Buffer => {
-      const buf = Buffer.from(str, 'utf8');
-      return Buffer.concat([Buffer.from([0x60 | buf.length]), buf]);
-    };
-    const buildCoseP256Key = (pubKey: crypto.KeyObject): Buffer => {
-      const jwk = pubKey.export({ format: 'jwk' }) as { x: string; y: string };
-      const xBuf = Buffer.from(jwk.x, 'base64url');
-      const yBuf = Buffer.from(jwk.y, 'base64url');
-      return Buffer.concat([
-        Buffer.from([0xa5]), // map(5)
-        Buffer.from([0x01, 0x02]), // kty: EC2
-        Buffer.from([0x03, 0x26]), // alg: ES256 (-7)
-        Buffer.from([0x20, 0x01]), // crv: P-256 (1)
-        Buffer.from([0x21]),
-        cborBytes(xBuf),
-        Buffer.from([0x22]),
-        cborBytes(yBuf),
-      ]);
-    };
-
-    const { getWebAuthnConfig } = await import('../services/passkeyService.js');
-    const webAuthnCfg = getWebAuthnConfig();
-    const expectedOrigin = webAuthnCfg.allowedOrigins[0] || 'http://localhost:3000';
-    const expectedRpId = webAuthnCfg.rpID;
-
-    const createVirtualAuthenticator = () => {
-      const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
-      const credIdBuf = crypto.randomBytes(16);
-      const credId = credIdBuf.toString('base64url');
-      const cosePubKey = buildCoseP256Key(publicKey);
-
-      const buildRegistration = (
-        challenge: string,
-        opts: { origin?: string; rpId?: string; counter?: number } = {}
-      ) => {
-        const origin = opts.origin || expectedOrigin;
-        const rpId = opts.rpId || expectedRpId;
-        const counter = opts.counter ?? 1;
-        const clientDataBuf = Buffer.from(
-          JSON.stringify({ type: 'webauthn.create', challenge, origin }),
-          'utf8'
-        );
-        const rpIdHash = crypto.createHash('sha256').update(rpId, 'utf8').digest();
-        const flagsAndCounter = Buffer.alloc(5);
-        flagsAndCounter[0] = 0x5d; // UP(0x01) + UV(0x04) + BE(0x08) + BS(0x10) + AT(0x40)
-        flagsAndCounter.writeUInt32BE(counter, 1);
-        const aaguid = Buffer.alloc(16);
-        const idLenBuf = Buffer.alloc(2);
-        idLenBuf.writeUInt16BE(credIdBuf.length, 0);
-        const authData = Buffer.concat([rpIdHash, flagsAndCounter, aaguid, idLenBuf, credIdBuf, cosePubKey]);
-        const attestationObject = Buffer.concat([
-          Buffer.from([0xa3]),
-          cborText('fmt'),
-          cborText('none'),
-          cborText('attStmt'),
-          Buffer.from([0xa0]),
-          cborText('authData'),
-          cborBytes(authData),
-        ]);
-        return {
-          id: credId,
-          rawId: credId,
-          type: 'public-key',
-          authenticatorAttachment: 'platform',
-          clientExtensionResults: {},
-          response: {
-            clientDataJSON: clientDataBuf.toString('base64url'),
-            attestationObject: attestationObject.toString('base64url'),
-            transports: ['internal', 'hybrid'],
-          },
-        };
-      };
-
-      const buildAssertion = (
-        challenge: string,
-        opts: { origin?: string; rpId?: string; counter?: number; corruptSignature?: boolean } = {}
-      ) => {
-        const origin = opts.origin || expectedOrigin;
-        const rpId = opts.rpId || expectedRpId;
-        const counter = opts.counter ?? 2;
-        const clientDataBuf = Buffer.from(
-          JSON.stringify({ type: 'webauthn.get', challenge, origin }),
-          'utf8'
-        );
-        const rpIdHash = crypto.createHash('sha256').update(rpId, 'utf8').digest();
-        const flagsAndCounter = Buffer.alloc(5);
-        flagsAndCounter[0] = 0x1d; // UP(0x01) + UV(0x04) + BE(0x08) + BS(0x10)
-        flagsAndCounter.writeUInt32BE(counter, 1);
-        const clientDataHash = crypto.createHash('sha256').update(clientDataBuf).digest();
-        const sigBuf = Buffer.from(crypto.sign('sha256', Buffer.concat([rpIdHash, flagsAndCounter, clientDataHash]), privateKey));
-        if (opts.corruptSignature) {
-          sigBuf[sigBuf.length - 1] ^= 0xff;
-        }
-        return {
-          id: credId,
-          rawId: credId,
-          type: 'public-key',
-          authenticatorAttachment: 'platform',
-          clientExtensionResults: {},
-          response: {
-            clientDataJSON: clientDataBuf.toString('base64url'),
-            authenticatorData: Buffer.concat([rpIdHash, flagsAndCounter]).toString('base64url'),
-            signature: sigBuf.toString('base64url'),
-          },
-        };
-      };
-
-      return { credId, buildRegistration, buildAssertion };
-    };
-
-    const pkLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'User-Agent': 'PasskeyOwner/1.0' },
-      body: JSON.stringify({ username: s3Handle, password: s3NewPass }),
-    });
-    const pkLoginBody = (await pkLoginRes.json()) as any;
-    const pkToken = pkLoginBody.token;
-    const pkUserId = s3Reg1Body.user.id;
-
-    // 36a: Register two passkeys, verify single-use challenge deletion & replay block
-    const auth1 = createVirtualAuthenticator();
-    const auth2 = createVirtualAuthenticator();
-
-    const regOpts1Res = await fetch(`${baseUrl}/api/auth/passkeys/register/options`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${pkToken}`, 'Content-Type': 'application/json' },
-    });
-    const regOpts1 = (await regOpts1Res.json()) as any;
-    const regPayload1 = auth1.buildRegistration(regOpts1.challenge, { counter: 1 });
-
-    const regVerify1Res = await fetch(`${baseUrl}/api/auth/passkeys/register/verify`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${pkToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ label: 'Primary MacBook Touch ID', response: regPayload1 }),
-    });
-    const regVerify1Body = (await regVerify1Res.json()) as any;
-
-    const leftoverRegChallenge = db
-      .prepare('SELECT id FROM webauthn_challenges WHERE challenge = ?')
-      .get(regOpts1.challenge);
-    const replayRegRes = await fetch(`${baseUrl}/api/auth/passkeys/register/verify`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${pkToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ label: 'Replay Attack', response: regPayload1 }),
-    });
-
-    const regOpts2Res = await fetch(`${baseUrl}/api/auth/passkeys/register/options`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${pkToken}`, 'Content-Type': 'application/json' },
-    });
-    const regOpts2 = (await regOpts2Res.json()) as any;
-    const regVerify2Res = await fetch(`${baseUrl}/api/auth/passkeys/register/verify`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${pkToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ label: 'Backup YubiKey', response: auth2.buildRegistration(regOpts2.challenge, { counter: 1 }) }),
-    });
-    const regVerify2Body = (await regVerify2Res.json()) as any;
-
-    const listPasskeysRes = await fetch(`${baseUrl}/api/auth/passkeys`, {
-      headers: { Authorization: `Bearer ${pkToken}` },
-    });
-    const listPasskeysBody = (await listPasskeysRes.json()) as any;
-    const storedCredRow = db
-      .prepare('SELECT credential_id, public_key, counter, label FROM webauthn_credentials WHERE id = ?')
-      .get(regVerify1Body.passkey?.id ?? '__missing__') as any;
+    // 36a: Live @username availability check (rate-limited, zero leaks)
+    const takenUserRes = await fetch(`${baseUrl}/api/auth/check-username?username=${encodeURIComponent(s3Handle)}`);
+    const takenUserBody = (await takenUserRes.json()) as any;
+    const availUserHandle = `@fresh_${String(Date.now()).slice(-6)}`;
+    const freeUserRes = await fetch(`${baseUrl}/api/auth/check-username?username=${encodeURIComponent(availUserHandle)}`);
+    const freeUserBody = (await freeUserRes.json()) as any;
+    const invalidUserRes = await fetch(`${baseUrl}/api/auth/check-username?username=${encodeURIComponent('@x')}`);
+    const invalidUserBody = (await invalidUserRes.json()) as any;
 
     assert(
-      regOpts1Res.status === 200 &&
-        regOpts1.rp?.id === expectedRpId &&
-        regVerify1Res.status === 201 &&
-        regVerify1Body.verified === true &&
-        !leftoverRegChallenge &&
-        replayRegRes.status === 400 &&
-        regVerify2Res.status === 201 &&
-        Array.isArray(listPasskeysBody.passkeys) &&
-        listPasskeysBody.passkeys.length === 2 &&
-        listPasskeysBody.passkeys.every((p: any) => p.publicKey === undefined && p.public_key === undefined) &&
-        storedCredRow?.credential_id === auth1.credId &&
-        typeof storedCredRow?.public_key === 'string' &&
-        storedCredRow?.counter === 1,
-      'Stage 3C passkey registration verifies ES256 attestation, deletes single-use challenge, prevents replay, and supports multiple passkeys without exposing public keys'
+      takenUserRes.status === 200 &&
+        takenUserBody.available === false &&
+        takenUserBody.valid === true &&
+        freeUserRes.status === 200 &&
+        freeUserBody.available === true &&
+        freeUserBody.valid === true &&
+        invalidUserRes.status === 200 &&
+        invalidUserBody.available === false &&
+        invalidUserBody.valid === false,
+      'GET /api/auth/check-username distinguishes taken, available, and invalid usernames'
     );
 
-    // 36b: Reject wrong origin, wrong rpID, and bad signature
-    const badOriginOpts = (await (
-      await fetch(`${baseUrl}/api/auth/passkeys/register/options`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${pkToken}`, 'Content-Type': 'application/json' },
-      })
-    ).json()) as any;
-    const authBadOrigin = createVirtualAuthenticator();
-    const badOriginRes = await fetch(`${baseUrl}/api/auth/passkeys/register/verify`, {
+    // 36b: Simplified registration works without confirmPassword and rejects <10-char passwords
+    const regNoConfirmRes = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${pkToken}`, 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        label: 'Evil Origin Key',
-        response: authBadOrigin.buildRegistration(badOriginOpts.challenge, { origin: 'https://evil.example' }),
+        username: availUserHandle,
+        password: 'SimpleAuth10!Pass',
+        acceptTerms: true,
+        ...(await fetchSolvedChallenge(baseUrl)),
       }),
     });
+    const regNoConfirmBody = (await regNoConfirmRes.json()) as any;
+    assert(
+      regNoConfirmRes.status === 201 &&
+        Boolean(regNoConfirmBody.token) &&
+        Array.isArray(regNoConfirmBody.recoveryCodes) &&
+        regNoConfirmBody.recoveryCodes.length === 10,
+      'POST /api/auth/register accepts password with eye-toggle flow (no confirmPassword) and returns 10 recovery codes'
+    );
 
-    const badRpOpts = (await (
-      await fetch(`${baseUrl}/api/auth/passkeys/login/options`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-      })
-    ).json()) as any;
-    const badRpLoginRes = await fetch(`${baseUrl}/api/auth/passkeys/login/verify`, {
+    // 36c: keepSignedIn=false issues session-only cookie (omits Max-Age); keepSignedIn=true includes Max-Age; /api/me/sessions is role-scoped
+    const ephLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        response: auth1.buildAssertion(badRpOpts.challenge, { rpId: 'evil.example', counter: 2 }),
-      }),
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'EphemeralBrowser/1.0' },
+      body: JSON.stringify({ username: s3Handle, password: s3NewPass, keepSignedIn: false }),
     });
-    const badSigLoginRes = await fetch(`${baseUrl}/api/auth/passkeys/login/verify`, {
+    const ephSetCookie = ephLoginRes.headers.get('set-cookie') || '';
+    const persistLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        response: auth1.buildAssertion(badRpOpts.challenge, { counter: 2, corruptSignature: true }),
-      }),
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'PersistentBrowser/1.0' },
+      body: JSON.stringify({ username: s3Handle, password: s3NewPass, keepSignedIn: true }),
     });
+    const persistLoginBody = (await persistLoginRes.json()) as any;
+    const persistSetCookie = persistLoginRes.headers.get('set-cookie') || '';
+    const adminSessionsRes = await fetch(`${baseUrl}/api/me/sessions`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    const adminSessionsBody = (await adminSessionsRes.json()) as any;
 
     assert(
-      badOriginRes.status === 400 && badRpLoginRes.status === 401 && badSigLoginRes.status === 401,
-      'WebAuthn rejects mismatched origin, mismatched rpID, and tampered assertion signatures'
+      ephLoginRes.status === 200 &&
+        ephSetCookie.includes('sb_session=') &&
+        !ephSetCookie.includes('Max-Age=') &&
+        persistLoginRes.status === 200 &&
+        persistSetCookie.includes('Max-Age=') &&
+        adminSessionsRes.status === 200 &&
+        adminSessionsBody.maxActiveDevices === 3 &&
+        adminSessionsBody.accessTtlMinutes === 10,
+      'keepSignedIn=false omits Max-Age for browser-session cookies and GET /api/me/sessions applies privileged limits for Admin'
     );
 
-    // 36c: Discoverable username-less login creates session + cookies + security log + deletes challenge + enforces 5-device limit + purpose isolation
-    const loginOptsRes = await fetch(`${baseUrl}/api/auth/passkeys/login/options`, {
+    // 36d: One-time 10-minute reset code from signed-in device (re-auth, revoke, redeem, session invalidation, replay block)
+    const activeToken36 = persistLoginBody.token;
+    const userId36 = s3Reg1Body.user.id;
+    db.prepare("UPDATE users SET last_reauthenticated_at = datetime('now', '-2 hours') WHERE id = ?").run(userId36);
+
+    const staleResetCodeRes = await fetch(`${baseUrl}/api/auth/device-reset-code`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${activeToken36}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({}),
     });
-    const loginOpts = (await loginOptsRes.json()) as any;
+    const staleResetCodeBody = (await staleResetCodeRes.json()) as any;
 
-    // Purpose isolation: a login challenge cannot be redeemed on the recovery endpoint
-    const crossPurposeRes = await fetch(`${baseUrl}/api/auth/passkeys/recovery/verify`, {
+    // Create and revoke a code
+    const createRevokeCodeRes = await fetch(`${baseUrl}/api/auth/device-reset-code`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ response: auth1.buildAssertion(loginOpts.challenge, { counter: 2 }) }),
+      headers: { Authorization: `Bearer ${activeToken36}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentPassword: s3NewPass }),
     });
+    const createRevokeCodeBody = (await createRevokeCodeRes.json()) as any;
 
-    const loginAssertion = auth1.buildAssertion(loginOpts.challenge, { counter: 2 });
-    const pkSignInRes = await fetch(`${baseUrl}/api/auth/passkeys/login/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'User-Agent': 'PasskeySafari/17.0' },
-      body: JSON.stringify({ response: loginAssertion }),
-    });
-    const pkSignInBody = (await pkSignInRes.json()) as any;
-    const setCookieHeader = pkSignInRes.headers.get('set-cookie') || '';
-    const replayLoginRes = await fetch(`${baseUrl}/api/auth/passkeys/login/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ response: loginAssertion }),
-    });
-
-    const updatedCounterRow = db
-      .prepare('SELECT counter, last_used_at FROM webauthn_credentials WHERE id = ?')
-      .get(regVerify1Body.passkey.id) as any;
-    const pkSessionRow = db
-      .prepare('SELECT auth_method FROM sessions WHERE id = ?')
-      .get(pkSignInBody.sessionId) as any;
-    const pkLoginEvent = db
-      .prepare("SELECT details_json FROM security_events WHERE user_id = ? AND event_type = 'LOGIN_SUCCESS' ORDER BY created_at DESC, rowid DESC LIMIT 1")
-      .get(pkUserId) as any;
-
-    // Create 5 extra passkey/password sessions to confirm MAX_ACTIVE_DEVICES = 5 still caps total active sessions
-    for (let i = 0; i < 5; i++) {
-      const extraOpts = (await (
-        await fetch(`${baseUrl}/api/auth/passkeys/login/options`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: s3Handle }),
-        })
-      ).json()) as any;
-      await fetch(`${baseUrl}/api/auth/passkeys/login/verify`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'User-Agent': `PasskeyDev-${i}/1.0` },
-        body: JSON.stringify({ response: auth1.buildAssertion(extraOpts.challenge, { counter: 3 + i }) }),
-      });
-    }
-    const activeSessionsAfterPk = (
-      db.prepare('SELECT COUNT(*) as c FROM sessions WHERE user_id = ? AND revoked_at IS NULL').get(pkUserId) as any
-    )?.c;
-
-    const ok36c =
-      loginOptsRes.status === 200 &&
-      !loginOpts.allowCredentials &&
-      crossPurposeRes.status === 400 &&
-      pkSignInRes.status === 200 &&
-      Boolean(pkSignInBody.token) &&
-      setCookieHeader.includes('sb_session=') &&
-      setCookieHeader.includes('HttpOnly') &&
-      setCookieHeader.includes('SameSite=Strict') &&
-      replayLoginRes.status === 400 &&
-      updatedCounterRow?.counter === 2 &&
-      Boolean(updatedCounterRow?.last_used_at) &&
-      pkSessionRow?.auth_method === 'passkey' &&
-      String(pkLoginEvent?.details_json || '').includes('passkey') &&
-      activeSessionsAfterPk === 5;
-
-    if (!ok36c) {
-      console.error('36c debug:', {
-        loginOptsStatus: loginOptsRes.status,
-        hasAllowCreds: Boolean(loginOpts.allowCredentials),
-        crossPurposeStatus: crossPurposeRes.status,
-        pkSignInStatus: pkSignInRes.status,
-        hasToken: Boolean(pkSignInBody.token),
-        setCookieHeader,
-        replayStatus: replayLoginRes.status,
-        updatedCounterRow,
-        pkSessionRow,
-        pkLoginEvent,
-        activeSessionsAfterPk,
-      });
-    }
-
-    assert(
-      ok36c,
-      'Discoverable passkey login issues HttpOnly session cookies, blocks cross-purpose & replay attacks, updates counter, logs LOGIN_SUCCESS, and enforces 5-device limit'
-    );
-
-    // 36d: Signature counter regression anomaly detection
-    const staleOpts = (await (
-      await fetch(`${baseUrl}/api/auth/passkeys/login/options`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: s3Handle }),
-      })
-    ).json()) as any;
-    const staleCounterRes = await fetch(`${baseUrl}/api/auth/passkeys/login/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ response: auth1.buildAssertion(staleOpts.challenge, { counter: 4 }) }), // stored counter is 7 (>4)
-    });
-    const anomalyEvent = db
-      .prepare("SELECT event_type FROM security_events WHERE user_id = ? AND event_type = 'PASSKEY_COUNTER_ANOMALY' LIMIT 1")
-      .get(pkUserId) as any;
-    const anomalyNotif = db
-      .prepare("SELECT title FROM notifications WHERE user_id = ? AND title = 'Security Alert: Passkey Sign-In Blocked' LIMIT 1")
-      .get(pkUserId) as any;
-    assert(
-      staleCounterRes.status === 401 && Boolean(anomalyEvent) && Boolean(anomalyNotif),
-      'Out-of-order passkey signature counter is rejected (401) and triggers PASSKEY_COUNTER_ANOMALY alert'
-    );
-
-    // 36e: Passkey removal requires re-authentication (and cannot delete another user's passkey)
-    const freshLoginForDelete = await fetch(`${baseUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'User-Agent': 'DeleteCheck/1.0' },
-      body: JSON.stringify({ username: s3Handle, password: s3NewPass }),
-    });
-    const freshLoginDeleteBody = (await freshLoginForDelete.json()) as any;
-    const freshDeleteTok = freshLoginDeleteBody.token;
-    db.prepare("UPDATE users SET last_reauthenticated_at = datetime('now', '-2 hours') WHERE id = ?").run(pkUserId);
-
-    const noReauthDeleteRes = await fetch(`${baseUrl}/api/auth/passkeys/${regVerify2Body.passkey.id}`, {
+    const revokeCodeRes = await fetch(`${baseUrl}/api/auth/device-reset-code`, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${freshDeleteTok}` },
+      headers: { Authorization: `Bearer ${activeToken36}` },
     });
-    const noReauthDeleteBody = (await noReauthDeleteRes.json()) as any;
+    const revokeCodeBody = (await revokeCodeRes.json()) as any;
 
-    // Cross-user passkey deletion check
-    const intruderSession = authService.createSession('u-ayodele', '127.0.0.1', 'Intruder/1.0');
-    const crossUserDeleteRes = await fetch(`${baseUrl}/api/auth/passkeys/${regVerify2Body.passkey.id}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${intruderSession.token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ currentPassword: 'ignored' }),
-    });
-
-    // Step-up re-authentication via passkey then delete passkey #2
-    const reauthOpts = (await (
-      await fetch(`${baseUrl}/api/auth/passkeys/reauth/options`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${freshDeleteTok}`, 'Content-Type': 'application/json' },
-      })
-    ).json()) as any;
-    const reauthVerifyRes = await fetch(`${baseUrl}/api/auth/passkeys/reauth/verify`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${freshDeleteTok}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ response: auth1.buildAssertion(reauthOpts.challenge, { counter: 8 }) }),
-    });
-    const reauthVerifyBody = (await reauthVerifyRes.json()) as any;
-    const afterReauthDeleteRes = await fetch(`${baseUrl}/api/auth/passkeys/${regVerify2Body.passkey.id}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${freshDeleteTok}` },
-    });
-    const afterReauthDeleteBody = (await afterReauthDeleteRes.json()) as any;
-    const removedEvent = db
-      .prepare("SELECT event_type FROM security_events WHERE user_id = ? AND event_type = 'PASSKEY_REMOVED' LIMIT 1")
-      .get(pkUserId) as any;
-
-    const ok36e =
-      noReauthDeleteRes.status === 403 &&
-      noReauthDeleteBody.code === 'REAUTH_REQUIRED' &&
-      crossUserDeleteRes.status !== 200 &&
-      reauthVerifyRes.status === 200 &&
-      afterReauthDeleteRes.status === 200 &&
-      Boolean(removedEvent);
-    if (!ok36e) {
-      console.error('36e debug:', {
-        freshLoginStatus: freshLoginForDelete.status,
-        freshLoginDeleteBody,
-        noReauthStatus: noReauthDeleteRes.status,
-        noReauthDeleteBody,
-        crossUserStatus: crossUserDeleteRes.status,
-        reauthOpts,
-        reauthVerifyStatus: reauthVerifyRes.status,
-        reauthVerifyBody,
-        afterReauthStatus: afterReauthDeleteRes.status,
-        afterReauthDeleteBody,
-        removedEvent,
-      });
-    }
-    assert(
-      ok36e,
-      'Removing a passkey blocks stale sessions (403 REAUTH_REQUIRED), isolates cross-user ownership, succeeds after passkey re-auth, and logs PASSKEY_REMOVED'
-    );
-
-    // 36f: Method B Password Recovery via Passkey revokes all prior sessions & upgrades password to Argon2id
-    const recOptsRes = await fetch(`${baseUrl}/api/auth/passkeys/recovery/options`, {
+    const redeemRevokedRes = await fetch(`${baseUrl}/api/auth/recovery/device-code-reset`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: s3Handle }),
-    });
-    const recOpts = (await recOptsRes.json()) as any;
-    const recVerifyRes = await fetch(`${baseUrl}/api/auth/passkeys/recovery/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ response: auth1.buildAssertion(recOpts.challenge, { counter: 9 }) }),
-    });
-    const recVerifyBody = (await recVerifyRes.json()) as any;
-
-    const s3FinalPass = 'Stage3cPasskeyReset!2026';
-    const recResetRes = await fetch(`${baseUrl}/api/auth/passkeys/recovery/reset`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'User-Agent': 'RecoveredBrowser/1.0' },
       body: JSON.stringify({
-        recoveryToken: recVerifyBody.recoveryToken,
-        newPassword: s3FinalPass,
-        confirmPassword: s3FinalPass,
+        username: s3Handle,
+        resetCode: createRevokeCodeBody.code,
+        newPassword: 'ShouldNotWork!2026',
       }),
     });
-    const recResetBody = (await recResetRes.json()) as any;
 
-    const oldSessionCheck = await fetch(`${baseUrl}/api/me`, {
-      headers: { Authorization: `Bearer ${freshDeleteTok}` },
+    // Create a fresh active code, test failed attempt count & valid redemption
+    const createValidCodeRes = await fetch(`${baseUrl}/api/auth/device-reset-code`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${activeToken36}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentPassword: s3NewPass }),
     });
-    const newSessionCheck = await fetch(`${baseUrl}/api/me`, {
-      headers: { Authorization: `Bearer ${recResetBody.token}` },
-    });
-    const replayResetTokenRes = await fetch(`${baseUrl}/api/auth/passkeys/recovery/reset`, {
+    const createValidCodeBody = (await createValidCodeRes.json()) as any;
+
+    const storedResetRow = db
+      .prepare('SELECT reset_code, reset_code_hash, is_used FROM password_resets WHERE user_id = ? AND is_used = 0 ORDER BY created_at DESC, rowid DESC LIMIT 1')
+      .get(userId36) as any;
+
+    const s3FinalPass = 'Stage3cDeviceReset!2026';
+    const redeemValidRes = await fetch(`${baseUrl}/api/auth/recovery/device-code-reset`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        recoveryToken: recVerifyBody.recoveryToken,
-        newPassword: 'AnotherPasskeyReset!2026',
-        confirmPassword: 'AnotherPasskeyReset!2026',
+        username: s3Handle,
+        resetCode: createValidCodeBody.code,
+        newPassword: s3FinalPass,
+      }),
+    });
+    const oldSessionAfterDeviceReset = await fetch(`${baseUrl}/api/me`, {
+      headers: { Authorization: `Bearer ${activeToken36}` },
+    });
+    const replayDeviceCodeRes = await fetch(`${baseUrl}/api/auth/recovery/device-code-reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: s3Handle,
+        resetCode: createValidCodeBody.code,
+        newPassword: 'AnotherDeviceReset!2026',
       }),
     });
     const newPwdLoginCheck = await fetch(`${baseUrl}/api/auth/login`, {
@@ -5277,36 +4949,69 @@ async function runTests() {
     });
     const finalHashRow = db
       .prepare('SELECT password_hash FROM users WHERE id = ?')
-      .get(pkUserId) as { password_hash: string };
+      .get(userId36) as { password_hash: string };
 
-    const ok36f =
-      recOptsRes.status === 200 &&
-      recVerifyRes.status === 200 &&
-      Boolean(recVerifyBody.recoveryToken) &&
-      recResetRes.status === 200 &&
-      Boolean(recResetBody.token) &&
-      oldSessionCheck.status === 401 &&
-      newSessionCheck.status === 200 &&
-      replayResetTokenRes.status === 400 &&
-      newPwdLoginCheck.status === 200 &&
-      finalHashRow.password_hash.startsWith('$argon2id$v=19$');
-    if (!ok36f) {
-      console.error('36f debug:', {
-        recOptsStatus: recOptsRes.status,
-        recVerifyStatus: recVerifyRes.status,
-        recVerifyBody,
-        recResetStatus: recResetRes.status,
-        recResetBody,
-        oldStatus: oldSessionCheck.status,
-        newStatus: newSessionCheck.status,
-        replayStatus: replayResetTokenRes.status,
-        newPwdStatus: newPwdLoginCheck.status,
-        hashPrefix: finalHashRow.password_hash?.slice(0, 20),
-      });
-    }
     assert(
-      ok36f,
-      'Method B passkey password recovery verifies assertion, consumes single-use reset token, revokes all prior sessions, and accepts new Argon2id password'
+      staleResetCodeRes.status === 403 &&
+        staleResetCodeBody.code === 'REAUTH_REQUIRED' &&
+        createRevokeCodeRes.status === 201 &&
+        /^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(createRevokeCodeBody.code) &&
+        revokeCodeRes.status === 200 &&
+        revokeCodeBody.revokedCount >= 1 &&
+        redeemRevokedRes.status === 400 &&
+        createValidCodeRes.status === 201 &&
+        Boolean(storedResetRow?.reset_code_hash) &&
+        storedResetRow?.reset_code !== createValidCodeBody.code &&
+        redeemValidRes.status === 200 &&
+        oldSessionAfterDeviceReset.status === 401 &&
+        replayDeviceCodeRes.status === 400 &&
+        newPwdLoginCheck.status === 200 &&
+        finalHashRow.password_hash.startsWith('$argon2id$v=19$'),
+      '10-minute signed-in device reset code requires re-auth, supports revoke, stores salted SHA-256 hash, blocks replay, and revokes all sessions on reset'
+    );
+
+    // 36e: Device reset code failed-attempt lockout + cancelled passkey endpoints stay removed
+    const lockUserLogin = (await newPwdLoginCheck.json()) as any;
+    const lockTestCodeRes = await fetch(`${baseUrl}/api/auth/device-reset-code`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${lockUserLogin.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currentPassword: s3FinalPass }),
+    });
+    const lockTestCodeBody = (await lockTestCodeRes.json()) as any;
+
+    let deviceCodeBruteBlocked = false;
+    for (let attempt = 1; attempt <= 6; attempt++) {
+      const badTry = await fetch(`${baseUrl}/api/auth/recovery/device-code-reset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: s3Handle,
+          resetCode: 'ZZZZ-ZZZZ-ZZZZ',
+          newPassword: 'ValidResetPassword!2026',
+        }),
+      });
+      if (badTry.status === 429) {
+        deviceCodeBruteBlocked = true;
+        break;
+      }
+    }
+    const redeemAfterWrongGuesses = await fetch(`${baseUrl}/api/auth/recovery/device-code-reset`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: s3Handle,
+        resetCode: lockTestCodeBody.code,
+        newPassword: 'ValidResetPassword!2026',
+      }),
+    });
+    const removedPasskeyRouteRes = await fetch(`${baseUrl}/api/auth/passkeys`);
+
+    assert(
+      lockTestCodeRes.status === 201 &&
+        deviceCodeBruteBlocked &&
+        redeemAfterWrongGuesses.status !== 200 &&
+        removedPasskeyRouteRes.status === 404,
+      'Device reset code redemption enforces brute-force limits and cancelled passkey routes return 404'
     );
 
     // =========================================================================
@@ -5349,50 +5054,33 @@ async function runTests() {
     });
     const legacyRcBefore = (await legacyRcBeforeRes.json()) as any;
 
-    // Legacy user adds a passkey
-    const legacyAuth = createVirtualAuthenticator();
-    const legacyPkOpts = (await (
-      await fetch(`${baseUrl}/api/auth/passkeys/register/options`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${legacyToken}`, 'Content-Type': 'application/json' },
-      })
-    ).json()) as any;
-    const legacyPkVerifyRes = await fetch(`${baseUrl}/api/auth/passkeys/register/verify`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${legacyToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        label: 'Legacy Phone Passkey',
-        response: legacyAuth.buildRegistration(legacyPkOpts.challenge, { counter: 1 }),
-      }),
-    });
-
     // Attempting passwordless recovery-code generation without recent reauth fails with 403 REAUTH_REQUIRED
     db.prepare("UPDATE users SET last_reauthenticated_at = datetime('now', '-2 hours') WHERE id = ?").run(legacyId);
     const blockedInitialGenRes = await fetch(`${baseUrl}/api/auth/recovery-codes/regenerate`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${legacyToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ usePasskeyReauth: true }),
+      body: JSON.stringify({}),
     });
     const blockedInitialGenBody = (await blockedInitialGenRes.json()) as any;
 
-    // Step-up passkey reauth then generate initial 10 recovery codes
-    const legacyReauthOpts = (await (
-      await fetch(`${baseUrl}/api/auth/passkeys/reauth/options`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${legacyToken}`, 'Content-Type': 'application/json' },
-      })
-    ).json()) as any;
-    const legacyReauthRes = await fetch(`${baseUrl}/api/auth/passkeys/reauth/verify`, {
+    // Step-up password re-auth then generate initial 10 recovery codes & a 10-minute reset code
+    const legacyReauthRes = await fetch(`${baseUrl}/api/auth/reauthenticate`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${legacyToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ response: legacyAuth.buildAssertion(legacyReauthOpts.challenge, { counter: 2 }) }),
+      body: JSON.stringify({ password: legacyPass }),
     });
     const initialGenRes = await fetch(`${baseUrl}/api/auth/recovery-codes/regenerate`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${legacyToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ usePasskeyReauth: true }),
+      body: JSON.stringify({}),
     });
     const initialGenBody = (await initialGenRes.json()) as any;
+    const legacyDeviceCodeRes = await fetch(`${baseUrl}/api/auth/device-reset-code`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${legacyToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const legacyDeviceCodeBody = (await legacyDeviceCodeRes.json()) as any;
 
     const legacyRcAfterRes = await fetch(`${baseUrl}/api/auth/recovery-codes/status`, {
       headers: { Authorization: `Bearer ${legacyToken}` },
@@ -5407,17 +5095,18 @@ async function runTests() {
         legacyRcBefore.needsInitialSetup === true &&
         legacyRcBefore.remainingCount === 0 &&
         legacyRcBefore.generatedAt === null &&
-        legacyPkVerifyRes.status === 201 &&
         blockedInitialGenRes.status === 403 &&
         blockedInitialGenBody.code === 'REAUTH_REQUIRED' &&
         legacyReauthRes.status === 200 &&
         initialGenRes.status === 200 &&
         Array.isArray(initialGenBody.recoveryCodes) &&
         initialGenBody.recoveryCodes.length === 10 &&
+        legacyDeviceCodeRes.status === 201 &&
+        Boolean(legacyDeviceCodeBody.code) &&
         legacyRcAfter.needsInitialSetup === false &&
         legacyRcAfter.remainingCount === 10 &&
         Boolean(legacyRcAfter.generatedAt),
-      'Legacy account logs in with v3 scrypt, upgrades to Argon2id, reports needsInitialSetup until generating 10 codes (with passkey re-auth), and preserves optional legacy email'
+      'Legacy account logs in with v3 scrypt, upgrades to Argon2id, reports needsInitialSetup until generating 10 codes (after password re-auth), and preserves optional legacy email'
     );
 
     // 37b: User-scoped security activity endpoint (self-only, zero credential/secret leaks)
@@ -5429,12 +5118,13 @@ async function runTests() {
     const serializedEvents = JSON.stringify(eventsArr);
     const hasExpectedTypes =
       eventsArr.some((e) => e.eventType === 'LOGIN_SUCCESS') &&
-      eventsArr.some((e) => e.eventType === 'PASSKEY_REGISTERED' || e.eventType === 'PASSKEY_ADDED') &&
+      eventsArr.some((e) => e.eventType === 'DEVICE_RESET_CODE_CREATED') &&
       eventsArr.some((e) => e.eventType === 'RECOVERY_CODES_REGENERATED');
     const leaksSensitive =
       serializedEvents.includes(legacyPass) ||
       serializedEvents.includes(legacy3dScryptHex) ||
       serializedEvents.includes(legacyToken) ||
+      serializedEvents.includes(legacyDeviceCodeBody.code) ||
       initialGenBody.recoveryCodes.some((c: string) => serializedEvents.includes(c));
     const foreignEventRow = db
       .prepare('SELECT id FROM security_events WHERE user_id != ? LIMIT 1')
@@ -5450,6 +5140,7 @@ async function runTests() {
     );
 
     // 37c: Permission boundaries & unauthenticated rejection
+    const intruderSession = authService.createSession('u-ayodele', '127.0.0.1', 'Intruder/1.0');
     const unauthEventsRes = await fetch(`${baseUrl}/api/me/security-events`);
     const unauthRcRes = await fetch(`${baseUrl}/api/auth/recovery-codes/status`);
     const studentAdminSecRes = await fetch(`${baseUrl}/api/admin/security`, {

@@ -11,7 +11,6 @@ import {
   Edit3,
   Eye,
   EyeOff,
-  Fingerprint,
   Flag,
   Globe,
   HardDrive,
@@ -65,14 +64,13 @@ import {
   SecurityEventRecord,
   StudentProfile,
 } from '../types';
-import { startAuthentication } from '@simplewebauthn/browser';
 import { api } from '../api/client';
-import { GlassButton, GlassCard, GlassInput, GlassModal } from '../components/glass';
+import { GlassButton, GlassCard, GlassInput, GlassModal, GlassPasswordInput } from '../components/glass';
 import { AdminDashboardSkeleton } from '../components/common/Skeletons';
 import { CAMPUS_AREA_OPTIONS } from '../data/locationAreas';
 import { useDebounce } from '../utils/useDebounce';
 import { triggerHaptic } from '../utils/haptics';
-import { formatPasskeyError, isPasskeySupported } from '../utils/webauthn';
+import { evaluatePasswordStrength } from '../utils/passwordStrength';
 
 type AdminSection =
   | 'overview'
@@ -336,6 +334,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     retry: () => Promise<void>;
   } | null>(null);
   const [reauthPassword, setReauthPassword] = useState('');
+  const [showReauthPassword, setShowReauthPassword] = useState(false);
   const [reauthError, setReauthError] = useState<string | null>(null);
   const [isReauthBusy, setIsReauthBusy] = useState(false);
 
@@ -684,6 +683,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    const pwdCheck = evaluatePasswordStrength(createUserForm.password, createUserForm.username);
+    if (!pwdCheck.valid) {
+      showFeedback(pwdCheck.error || 'Password must meet the 10-character minimum and complexity rules.', true);
+      return;
+    }
     try {
       await api.adminCreateUser(createUserForm);
       showFeedback(`Account ${createUserForm.username} created (${createUserForm.role}).`);
@@ -770,6 +774,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   const handleAssignModeratorSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (assignModMode === 'create') {
+      const pwdCheck = evaluatePasswordStrength(assignModForm.password, assignModForm.username);
+      if (!pwdCheck.valid) {
+        showFeedback(pwdCheck.error || 'Password must meet the 10-character minimum and complexity rules.', true);
+        return;
+      }
+    }
     const payload =
       assignModMode === 'promote'
         ? {
@@ -1241,27 +1252,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   </GlassButton>
                 </GlassCard>
               </div>
-
-              {security && (security.adminPasskeysCount ?? 0) === 0 && (
-                <GlassCard tone="pink" padding="md" className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                  <div className="flex items-start gap-2.5">
-                    <Fingerprint className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0 mt-0.5" />
-                    <div>
-                      <div className="font-serif font-bold text-sm text-[#171613] dark:text-[#F5EFE3]">
-                        Admin Passkey Strongly Recommended
-                      </div>
-                      <p className="text-[#635B52] dark:text-[#A89F95] mt-0.5">
-                        Enroll a hardware/biometric passkey on this Admin account to protect high-privilege sign-ins and sensitive re-authentication.
-                      </p>
-                    </div>
-                  </div>
-                  {onNavigateToTab && (
-                    <GlassButton variant="black" size="sm" onClick={() => onNavigateToTab('settings')} className="shrink-0">
-                      Enroll Passkey in Settings
-                    </GlassButton>
-                  )}
-                </GlassCard>
-              )}
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <GlassCard tone="cream" padding="md" className="space-y-2 text-xs">
@@ -3488,12 +3478,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     </div>
                   )}
                   <div className="flex justify-between">
-                    <span className="text-[#635B52] dark:text-[#A89F95]">Admin Passkeys Enrolled</span>
-                    <strong className="font-mono text-[11px]">
-                      {security?.adminPasskeysCount ?? 0} {(security?.adminPasskeysCount ?? 0) === 0 ? '(Recommended)' : security?.passkeyRequired ? '(Required)' : '(Active)'}
-                    </strong>
-                  </div>
-                  <div className="flex justify-between">
                     <span className="text-[#635B52] dark:text-[#A89F95]">Memory (RSS / Heap)</span>
                     <strong className="font-mono">
                       {stats?.system.memoryRssMb ?? 0} / {stats?.system.heapUsedMb ?? 0} MB
@@ -3787,7 +3771,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         <form onSubmit={handleCreateUser} className="p-5 space-y-3 text-xs">
           <input required placeholder="Full Name" value={createUserForm.name} onChange={(e) => setCreateUserForm({ ...createUserForm, name: e.target.value })} className="w-full px-3.5 py-2.5 glass-input rounded-xl" />
           <input required placeholder="@handle" value={createUserForm.username} onChange={(e) => setCreateUserForm({ ...createUserForm, username: e.target.value })} className="w-full px-3.5 py-2.5 glass-input rounded-xl font-mono" />
-          <input required type="password" placeholder="Strong Password (8+ chars)" value={createUserForm.password} onChange={(e) => setCreateUserForm({ ...createUserForm, password: e.target.value })} className="w-full px-3.5 py-2.5 glass-input rounded-xl" />
+          <GlassPasswordInput
+            required
+            autoComplete="new-password"
+            placeholder="Strong Password (10+ chars)"
+            value={createUserForm.password}
+            onChange={(e) => setCreateUserForm({ ...createUserForm, password: e.target.value })}
+            showStrengthFeedback
+            strengthUsername={createUserForm.username}
+            aria-label="Strong Password"
+          />
           <select value={createUserForm.role} onChange={(e) => setCreateUserForm({ ...createUserForm, role: e.target.value as any })} className="w-full px-3.5 py-2.5 glass-input rounded-xl">
             <option value="student">Student</option>
             <option value="staff">Staff</option>
@@ -3838,7 +3831,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             <div className="space-y-2">
               <input required placeholder="Full Name" value={assignModForm.name} onChange={(e) => setAssignModForm({ ...assignModForm, name: e.target.value })} className="w-full px-3.5 py-2 glass-input rounded-xl" />
               <input required placeholder="@mod_handle" value={assignModForm.username} onChange={(e) => setAssignModForm({ ...assignModForm, username: e.target.value })} className="w-full px-3.5 py-2 glass-input rounded-xl font-mono" />
-              <input required type="password" placeholder="Strong Password (8+ chars)" value={assignModForm.password} onChange={(e) => setAssignModForm({ ...assignModForm, password: e.target.value })} className="w-full px-3.5 py-2 glass-input rounded-xl" />
+              <GlassPasswordInput
+                required
+                autoComplete="new-password"
+                placeholder="Strong Password (10+ chars)"
+                value={assignModForm.password}
+                onChange={(e) => setAssignModForm({ ...assignModForm, password: e.target.value })}
+                showStrengthFeedback
+                strengthUsername={assignModForm.username}
+                aria-label="Strong Password"
+              />
             </div>
           )}
 
@@ -4146,6 +4148,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           if (isReauthBusy) return;
           setReauthPendingAction(null);
           setReauthPassword('');
+          setShowReauthPassword(false);
           setReauthError(null);
         }}
         title="Confirm Admin Identity"
@@ -4154,7 +4157,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       >
         <div className="p-5 space-y-3.5 text-xs">
           <p className="text-[#635B52] dark:text-[#A89F95] leading-relaxed">
-            For security, sensitive administrative changes require recent verification. Confirm with your Admin password or registered passkey to continue.
+            For security, sensitive administrative changes require recent verification. Re-enter your Admin password to continue.
           </p>
           {reauthError && (
             <div className="p-2.5 rounded-xl bg-[#F6E2E6] dark:bg-[#4A2532]/75 border border-[#D98BA5]/60 text-[#171613] dark:text-[#F5EFE3]">
@@ -4172,6 +4175,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 const pending = reauthPendingAction;
                 setReauthPendingAction(null);
                 setReauthPassword('');
+                setShowReauthPassword(false);
                 await pending.retry();
               } catch (err: any) {
                 setReauthError(err?.message || 'Password verification failed.');
@@ -4183,49 +4187,30 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           >
             <GlassInput
               label="Current Admin Password"
-              type="password"
+              type={showReauthPassword ? 'text' : 'password'}
               autoComplete="current-password"
               required
               value={reauthPassword}
               onChange={(e) => setReauthPassword(e.target.value)}
               placeholder="Enter Admin password"
               leftIcon={<Lock className="w-4 h-4" />}
-            />
-            <div className="flex flex-col gap-2">
-              <GlassButton type="submit" variant="pink" size="md" disabled={isReauthBusy || !reauthPassword} className="w-full">
-                {isReauthBusy ? 'Verifying...' : 'Confirm & Continue'}
-              </GlassButton>
-              {isPasskeySupported() && (
-                <GlassButton
+              rightSlot={
+                <button
                   type="button"
-                  variant="glass"
-                  size="sm"
-                  disabled={isReauthBusy}
-                  onClick={async () => {
-                    if (!reauthPendingAction || isReauthBusy) return;
-                    setIsReauthBusy(true);
-                    setReauthError(null);
-                    try {
-                      const options = await api.getPasskeyReauthOptions();
-                      const assertion = await startAuthentication({ optionsJSON: options });
-                      await api.verifyPasskeyReauth(assertion);
-                      const pending = reauthPendingAction;
-                      setReauthPendingAction(null);
-                      setReauthPassword('');
-                      await pending.retry();
-                    } catch (err: any) {
-                      setReauthError(formatPasskeyError(err, 'Passkey verification failed.'));
-                    } finally {
-                      setIsReauthBusy(false);
-                    }
+                  onClick={() => {
+                    triggerHaptic('tap');
+                    setShowReauthPassword((v) => !v);
                   }}
-                  className="w-full"
+                  aria-label={showReauthPassword ? 'Hide password' : 'Show password'}
+                  className="p-1.5 rounded-lg text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
                 >
-                  <Fingerprint className="w-3.5 h-3.5 text-[#9E4B68]" />
-                  <span>Confirm with Passkey</span>
-                </GlassButton>
-              )}
-            </div>
+                  {showReauthPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              }
+            />
+            <GlassButton type="submit" variant="pink" size="md" disabled={isReauthBusy || !reauthPassword} className="w-full">
+              {isReauthBusy ? 'Verifying...' : 'Confirm & Continue'}
+            </GlassButton>
           </form>
         </div>
       </GlassModal>

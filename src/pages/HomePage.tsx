@@ -159,6 +159,7 @@ interface PostCardProps {
   onPreviewLocation: (loc: CampusLocation, directions: boolean) => void;
   onOpenLightbox: (images: string[], idx: number, title: string) => void;
   onPostVisible?: (postId: string) => void;
+  entranceDelayMs?: number;
 }
 
 const PostCard: React.FC<PostCardProps> = memo(
@@ -196,6 +197,7 @@ const PostCard: React.FC<PostCardProps> = memo(
     onPreviewLocation,
     onOpenLightbox,
     onPostVisible,
+    entranceDelayMs = 0,
   }) => {
     const [expandedThreadIds, setExpandedThreadIds] = useState<Set<string>>(() => new Set());
     const [isEditingPost, setIsEditingPost] = useState(false);
@@ -327,7 +329,11 @@ const PostCard: React.FC<PostCardProps> = memo(
     };
 
     return (
-      <div ref={cardRef}>
+      <div
+        ref={cardRef}
+        className="animate-post-spring"
+        style={entranceDelayMs > 0 ? { animationDelay: `${entranceDelayMs}ms` } : undefined}
+      >
         <GlassCard
           tone={post.isAdminPost || post.isAnnouncement ? 'cream' : 'subtle'}
           padding="md"
@@ -1251,6 +1257,7 @@ export const HomePage: React.FC<HomePageProps> = memo(({
   const { savedLocations } = useSavedLocations();
   const trackedViewsSetRef = useRef<Set<string>>(new Set());
   const pendingViewIdsRef = useRef<Set<string>>(new Set());
+  const knownPostIdsRef = useRef<Set<string>>(new Set());
   const flushTimerRef = useRef<number | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
 
@@ -1490,6 +1497,24 @@ export const HomePage: React.FC<HomePageProps> = memo(({
       return true;
     });
   }, [activeFilter, onFilterChange, posts]);
+
+  const entranceDelays = useMemo(() => {
+    const delays = new Map<string, number>();
+    let newIndex = 0;
+    for (const post of filteredPosts) {
+      if (!knownPostIdsRef.current.has(post.id)) {
+        delays.set(post.id, Math.min(newIndex * 45, 225));
+        newIndex += 1;
+      }
+    }
+    return delays;
+  }, [filteredPosts]);
+
+  useEffect(() => {
+    for (const post of filteredPosts) {
+      knownPostIdsRef.current.add(post.id);
+    }
+  }, [filteredPosts]);
 
   const handleToggleComments = useCallback((postId: string) => {
     triggerHaptic('tap');
@@ -2259,6 +2284,7 @@ export const HomePage: React.FC<HomePageProps> = memo(({
                   onPreviewLocation={handlePreviewLocation}
                   onOpenLightbox={handleOpenLightbox}
                   onPostVisible={handlePostVisible}
+                  entranceDelayMs={entranceDelays.get(post.id) ?? 0}
                 />
               ))
             )}

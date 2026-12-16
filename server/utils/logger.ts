@@ -3,7 +3,7 @@
  * and private message contents before writing output.
  */
 
-const SENSITIVE_KEY_PATTERN = /(password|secret|token|authorization|mfa_secret|cookie|privatekey|api_key|apikey|signature|message_text|private_message|^text$)/i;
+const SENSITIVE_KEY_PATTERN = /(password|secret|token|authorization|mfa_secret|cookie|privatekey|api_key|apikey|signature|recovery_?code|recovery_?codes|reset_?code|code_hash|code_salt|message_text|private_message|^text$)/i;
 
 export function redactSensitiveData(input: any, depth = 0): any {
   if (depth > 4 || input === null || input === undefined) {

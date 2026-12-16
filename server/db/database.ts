@@ -6,6 +6,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SqliteConnectionPool } from './pool.js';
 import { hashPassword, verifyPassword } from '../utils/security.js';
+import { verifyDatabaseSchema, type SchemaVerificationReport } from './verifySchema.js';
+
+let lastSchemaReport: SchemaVerificationReport | null = null;
+export function getLastSchemaVerificationReport(): SchemaVerificationReport | null {
+  return lastSchemaReport;
+}
 
 const __dbFilename = fileURLToPath(import.meta.url);
 const __dbDirname = path.dirname(__dbFilename);
@@ -113,16 +119,48 @@ export function reopenReadPool() {
 export function initDatabase() {
   if (fs.existsSync(SCHEMA_FILE)) {
     const schemaSql = fs.readFileSync(SCHEMA_FILE, 'utf-8');
-    db.exec(schemaSql);
 
-    // Apply safe column migrations for both pre-existing and newly created tables
     const safeAddColumn = (table: string, colDef: string) => {
       try {
         db.exec(`ALTER TABLE ${table} ADD COLUMN ${colDef}`);
-      } catch {
-        // Ignored if column already exists
+      } catch (err: any) {
+        const msg = String(err?.message || '').toLowerCase();
+        if (!msg.includes('duplicate column name')) {
+          console.error(`[Database] Failed adding column ${table} (${colDef}):`, err?.message || err);
+        }
       }
     };
+
+    const existingTableSet = new Set(
+      (
+        db
+          .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+          .all() as Array<{ name: string }>
+      ).map((r) => r.name)
+    );
+    const safeAddColumnIfTableExists = (table: string, colDef: string) => {
+      if (existingTableSet.has(table)) {
+        safeAddColumn(table, colDef);
+      }
+    };
+
+    // Pre-existing legacy databases may already contain older versions of these tables
+    // without newer columns referenced by CREATE INDEX statements inside schema.sql.
+    safeAddColumnIfTableExists('users', 'username TEXT');
+    safeAddColumnIfTableExists('users', 'email TEXT');
+    safeAddColumnIfTableExists('sessions', 'id TEXT');
+    safeAddColumnIfTableExists('sessions', 'refresh_token_hash TEXT');
+    safeAddColumnIfTableExists('sessions', 'revoked_at DATETIME');
+    safeAddColumnIfTableExists('posts', 'community_id TEXT');
+    safeAddColumnIfTableExists('posts', 'is_announcement INTEGER DEFAULT 0');
+    safeAddColumnIfTableExists('comments', 'parent_comment_id TEXT');
+    safeAddColumnIfTableExists('payments', 'provider_ref TEXT');
+    safeAddColumnIfTableExists('payments', "status TEXT NOT NULL DEFAULT 'pending'");
+    safeAddColumnIfTableExists('password_resets', 'reset_code_hash TEXT');
+    safeAddColumnIfTableExists('notifications', 'source_ref TEXT');
+    safeAddColumnIfTableExists('reports', 'escalated_to_admin INTEGER DEFAULT 0');
+
+    db.exec(schemaSql);
 
     safeAddColumn('users', 'phone_number TEXT');
     safeAddColumn('users', 'username TEXT');
@@ -287,8 +325,8 @@ export function initDatabase() {
           db.exec('PRAGMA foreign_keys = ON;');
         }
       }
-    } catch {
-      // Non-fatal if already migrated
+    } catch (err: any) {
+      console.error('[Database] Stage 3B users migration error:', err?.message || err);
     }
 
     safeAddColumn('sessions', 'id TEXT');
@@ -362,6 +400,7 @@ export function initDatabase() {
       .get() as { sql?: string } | undefined;
 
     if (existingPaymentsTable?.sql && !existingPaymentsTable.sql.includes('awaiting_verification')) {
+      safeAddColumn('payments', "currency TEXT DEFAULT 'NGN'");
       safeAddColumn('payments', "channel TEXT DEFAULT 'moniepoint'");
       safeAddColumn('payments', 'provider_ref TEXT');
       safeAddColumn('payments', 'metadata_json TEXT');
@@ -877,17 +916,6 @@ export function initDatabase() {
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
       );
 
-      CREATE TABLE IF NOT EXISTS passkey_recovery_tokens (
-        id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL,
-        token_hash TEXT UNIQUE NOT NULL,
-        credential_id TEXT NOT NULL,
-        expires_at DATETIME NOT NULL,
-        used_at DATETIME,
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-      );
-
       CREATE TABLE IF NOT EXISTS media_assets (
         id TEXT PRIMARY KEY,
         filename TEXT UNIQUE NOT NULL,
@@ -923,8 +951,6 @@ export function initDatabase() {
       );
     `);
 
-    safeAddColumn('webauthn_challenges', "purpose TEXT NOT NULL DEFAULT 'login'");
-
     // Performance Indexes for Feed, Messaging, Expiry Sweeps, Activity Analytics & Presence
     const indexes = [
       'CREATE INDEX IF NOT EXISTS idx_messages_client_id ON messages(chat_id, client_id);',
@@ -956,11 +982,13 @@ export function initDatabase() {
       'CREATE INDEX IF NOT EXISTS idx_connections_follower ON user_connections(follower_id);',
       'CREATE INDEX IF NOT EXISTS idx_connections_following ON user_connections(following_id);',
       'CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(created_at);',
+      'CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, is_read);',
       'CREATE INDEX IF NOT EXISTS idx_notifications_user_read_created ON notifications(user_id, is_read, created_at DESC);',
       'CREATE INDEX IF NOT EXISTS idx_notifications_source_ref ON notifications(source_ref);',
       'CREATE INDEX IF NOT EXISTS idx_chats_last_msg ON chats(last_message_at DESC);',
       'CREATE INDEX IF NOT EXISTS idx_subscriptions_user_created ON subscriptions(user_id, created_at DESC);',
       'CREATE INDEX IF NOT EXISTS idx_reports_status_created ON reports(status, created_at DESC);',
+      'CREATE INDEX IF NOT EXISTS idx_reports_escalated ON reports(escalated_to_admin, status, created_at DESC);',
       'CREATE INDEX IF NOT EXISTS idx_announcements_created ON announcements(created_at DESC);',
       'CREATE INDEX IF NOT EXISTS idx_login_attempts_attempted ON login_attempts(attempted_at);',
       'CREATE INDEX IF NOT EXISTS idx_users_last_active ON users(last_active_at DESC);',
@@ -985,15 +1013,12 @@ export function initDatabase() {
       'CREATE INDEX IF NOT EXISTS idx_email_verif_user ON email_verifications(user_id, created_at DESC);',
       'CREATE INDEX IF NOT EXISTS idx_email_verif_token ON email_verifications(token_hash);',
       'CREATE INDEX IF NOT EXISTS idx_email_verif_code ON email_verifications(user_id, code_hash);',
+      'CREATE INDEX IF NOT EXISTS idx_password_resets_code ON password_resets(reset_code, is_used);',
       'CREATE INDEX IF NOT EXISTS idx_password_resets_hash ON password_resets(reset_code_hash, is_used);',
       'CREATE INDEX IF NOT EXISTS idx_recovery_codes_active ON recovery_codes(user_id, used_at, invalidated_at);',
       'CREATE INDEX IF NOT EXISTS idx_recovery_codes_hash ON recovery_codes(code_hash);',
       'CREATE INDEX IF NOT EXISTS idx_account_lockouts_user ON account_lockouts(user_id);',
       'CREATE INDEX IF NOT EXISTS idx_bot_challenges_expires ON bot_challenges(expires_at);',
-      'CREATE INDEX IF NOT EXISTS idx_webauthn_creds_user ON webauthn_credentials(user_id);',
-      'CREATE INDEX IF NOT EXISTS idx_webauthn_challenges_expires ON webauthn_challenges(expires_at);',
-      'CREATE INDEX IF NOT EXISTS idx_webauthn_challenges_purpose ON webauthn_challenges(challenge, ceremony_type, purpose);',
-      'CREATE INDEX IF NOT EXISTS idx_passkey_recovery_expires ON passkey_recovery_tokens(expires_at);',
       'DROP INDEX IF EXISTS idx_users_email_lower;',
       'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_lower ON users(LOWER(email)) WHERE email IS NOT NULL;',
       'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower ON users(LOWER(username)) WHERE username IS NOT NULL;',
@@ -1028,8 +1053,8 @@ export function initDatabase() {
     for (const sql of indexes) {
       try {
         db.exec(sql);
-      } catch {
-        // Ignore if index creation fails on partial schema
+      } catch (err: any) {
+        console.error(`[Database] Index creation failed for "${sql}":`, err?.message || err);
       }
     }
 
@@ -1071,6 +1096,21 @@ export function initDatabase() {
     // Ensure the single Admin account uses THEBACKDOOR identity and hashes password from server env secret when set
     syncTheBackdoorAdminIdentity();
     syncDefaultModeratorAccount();
+
+    // Ensure foreign keys remain strictly enabled and verify schema, indexes, and FK integrity
+    db.exec('PRAGMA foreign_keys = ON;');
+    lastSchemaReport = verifyDatabaseSchema(db, { includeForeignKeyScan: true });
+    if (!lastSchemaReport.ok) {
+      console.error('[Database] Schema/index/FK verification reported issues:', {
+        foreignKeysEnabled: lastSchemaReport.foreignKeysEnabled,
+        missingTables: lastSchemaReport.missingTables,
+        missingColumns: lastSchemaReport.missingColumns,
+        missingIndexes: lastSchemaReport.missingIndexes,
+        missingForeignKeys: lastSchemaReport.missingForeignKeys.length,
+        foreignKeyViolationsCount: lastSchemaReport.foreignKeyViolationsCount,
+        foreignKeyViolationTables: lastSchemaReport.foreignKeyViolationTables,
+      });
+    }
   } else {
     throw new Error(`Schema file not found at ${SCHEMA_FILE}`);
   }

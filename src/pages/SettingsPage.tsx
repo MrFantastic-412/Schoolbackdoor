@@ -6,8 +6,9 @@ import {
   Check,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   FileText,
-  Fingerprint,
   History,
   KeyRound,
   Laptop,
@@ -16,7 +17,6 @@ import {
   Monitor,
   Moon,
   Navigation,
-  Plus,
   RefreshCw,
   Shield,
   ShieldAlert,
@@ -27,24 +27,22 @@ import {
   Trash2,
   UserMinus,
 } from 'lucide-react';
-import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import {
   BlockedUser,
   DeviceSession,
-  PasskeySummary,
   RecoveryCodeStatus,
   StudentProfile,
   UserSecurityEvent,
 } from '../types';
 import { api } from '../api/client';
 import { CAMPUS_AREA_OPTIONS, snapCoordsToArea } from '../data/locationAreas';
-import { GlassButton, GlassCard, GlassTab } from '../components/glass';
+import { GlassButton, GlassCard, GlassPasswordInput, GlassTab } from '../components/glass';
 import { UserAvatar } from '../components/common/UserAvatar';
 import { downloadRecoveryCodesTxt } from '../components/auth/AuthModal';
 import { IMAGE_UPLOAD_GUIDANCE } from '../utils/imageCompression';
 import { ThemePreference, useTheme } from '../utils/useTheme';
 import { triggerHaptic } from '../utils/haptics';
-import { formatPasskeyError, isPasskeySupported } from '../utils/webauthn';
+import { evaluatePasswordStrength } from '../utils/passwordStrength';
 
 const AvatarCropModal = lazy(() =>
   import('../components/profile/AvatarCropModal').then((m) => ({ default: m.AvatarCropModal }))
@@ -95,6 +93,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
   const [currentPasswordInput, setCurrentPasswordInput] = useState('');
   const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
 
   const [mfaEnabled, setMfaEnabled] = useState(false);
@@ -133,16 +133,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [isRegeneratingCodes, setIsRegeneratingCodes] = useState(false);
   const [freshRecoveryCodes, setFreshRecoveryCodes] = useState<string[] | null>(null);
   const [copiedFreshCodes, setCopiedFreshCodes] = useState(false);
-  const [passkeys, setPasskeys] = useState<PasskeySummary[]>([]);
-  const [passkeyLabelInput, setPasskeyLabelInput] = useState('');
-  const [isAddingPasskey, setIsAddingPasskey] = useState(false);
-  const [removingPasskeyId, setRemovingPasskeyId] = useState<string | null>(null);
-  const [reauthPasskeyTargetId, setReauthPasskeyTargetId] = useState<string | null>(null);
-  const [passkeyReauthPassword, setPasskeyReauthPassword] = useState('');
-  const [isPasskeyReauthing, setIsPasskeyReauthing] = useState(false);
+  const [deviceResetPassword, setDeviceResetPassword] = useState('');
+  const [showDeviceResetPassword, setShowDeviceResetPassword] = useState(false);
+  const [isGeneratingResetCode, setIsGeneratingResetCode] = useState(false);
+  const [activeDeviceResetCode, setActiveDeviceResetCode] = useState<{ code: string; expiresAt: string } | null>(null);
+  const [resetCodeSecondsLeft, setResetCodeSecondsLeft] = useState(0);
+  const [copiedDeviceResetCode, setCopiedDeviceResetCode] = useState(false);
   const [securityEvents, setSecurityEvents] = useState<UserSecurityEvent[]>([]);
   const [isLoadingEvents, setIsLoadingEvents] = useState(false);
-  const webauthnSupported = isPasskeySupported();
   const [isAvatarModalOpen, setIsAvatarModalOpen] = useState(false);
   const [isUpdatingAvatar, setIsUpdatingAvatar] = useState(false);
 
@@ -184,10 +182,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     setIsLoadingSessions(true);
     setIsLoadingEvents(true);
     try {
-      const [data, rcStatus, passkeyList, eventsList] = await Promise.all([
+      const [data, rcStatus, eventsList] = await Promise.all([
         api.getMySessions(),
         api.getRecoveryCodeStatus().catch(() => null),
-        api.listPasskeys().catch(() => []),
         api.getMySecurityEvents(20).catch(() => []),
       ]);
       setSessions(data.sessions || []);
@@ -201,7 +198,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         setRecoveryStatus(rcStatus);
         onRecoveryStatusChanged?.(rcStatus);
       }
-      setPasskeys(passkeyList || []);
       setSecurityEvents(eventsList || []);
       if (profile.role === 'admin' || profile.role === 'moderator') {
         const mfaRes = await api.getMfaStatus();
@@ -214,6 +210,23 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       setIsLoadingEvents(false);
     }
   };
+
+  useEffect(() => {
+    if (!activeDeviceResetCode) {
+      setResetCodeSecondsLeft(0);
+      return;
+    }
+    const updateCountdown = () => {
+      const diffSec = Math.max(0, Math.floor((new Date(activeDeviceResetCode.expiresAt).getTime() - Date.now()) / 1000));
+      setResetCodeSecondsLeft(diffSec);
+      if (diffSec === 0) {
+        setActiveDeviceResetCode(null);
+      }
+    };
+    updateCountdown();
+    const timer = window.setInterval(updateCountdown, 1000);
+    return () => window.clearInterval(timer);
+  }, [activeDeviceResetCode]);
 
   useEffect(() => {
     loadBlockedUsers();
@@ -853,214 +866,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
             {profile?.userId && (
               <GlassCard tone="cream" padding="lg" className="flex flex-col gap-3.5 text-xs">
-                <div className="flex items-center justify-between gap-2 border-b border-[#171613]/10 dark:border-[#F5EFE3]/10 pb-3">
-                  <div className="flex items-center gap-2">
-                    <Fingerprint className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
-                    <h3 className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3]">
-                      Passkeys (Biometric &amp; Security Keys)
-                    </h3>
-                  </div>
-                  <span className="font-mono text-[11px] px-2.5 py-0.5 rounded-md glass-subtle text-[#171613] dark:text-[#F5EFE3] tabular-nums">
-                    {passkeys.length} registered
-                  </span>
-                </div>
-
-                <p className="text-[11px] text-[#635B52] dark:text-[#A89F95] leading-relaxed">
-                  Sign in faster and recover your password without SMS or email. Schoolbackdoor stores only your public key credential metadata — biometric data never leaves your device.
-                </p>
-
-                {!webauthnSupported && (
-                  <div className="p-3 rounded-xl bg-[#E8DDCC]/60 dark:bg-white/5 text-[11px] text-[#635B52] dark:text-[#A89F95]">
-                    Passkeys are unavailable in this browser or non-HTTPS context. You can still manage previously added passkeys below or use your password.
-                  </div>
-                )}
-
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    if (!webauthnSupported || isAddingPasskey) return;
-                    setIsAddingPasskey(true);
-                    try {
-                      const options = await api.getPasskeyRegisterOptions();
-                      const attestation = await startRegistration({ optionsJSON: options });
-                      const res = await api.verifyPasskeyRegister(
-                        attestation,
-                        passkeyLabelInput.trim() || undefined
-                      );
-                      setPasskeys((prev) => [res.passkey, ...prev]);
-                      setPasskeyLabelInput('');
-                      triggerHaptic('success');
-                      showNotice(`Passkey "${res.passkey.label}" added.`);
-                      api.getMySecurityEvents(20).then(setSecurityEvents).catch(() => {});
-                    } catch (err: any) {
-                      triggerHaptic('error');
-                      showNotice(formatPasskeyError(err, 'Unable to add passkey.'));
-                    } finally {
-                      setIsAddingPasskey(false);
-                    }
-                  }}
-                  className="flex flex-col sm:flex-row gap-2.5"
-                >
-                  <input
-                    type="text"
-                    maxLength={60}
-                    value={passkeyLabelInput}
-                    onChange={(e) => setPasskeyLabelInput(e.target.value)}
-                    placeholder="Device label (e.g. Pixel Chrome, MacBook Touch ID)"
-                    className="flex-1 px-3.5 py-2 rounded-xl glass-input text-xs text-[#171613] dark:text-[#F5EFE3]"
-                  />
-                  <GlassButton
-                    type="submit"
-                    variant="pink"
-                    size="sm"
-                    disabled={!webauthnSupported || isAddingPasskey}
-                    loading={isAddingPasskey}
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Passkey</span>
-                  </GlassButton>
-                </form>
-
-                {passkeys.length === 0 ? (
-                  <div className="py-5 text-center text-xs text-[#635B52] dark:text-[#A89F95] glass-subtle rounded-xl">
-                    No passkeys registered yet. Add one above for passwordless sign-in and Method B recovery.
-                  </div>
-                ) : (
-                  <div className="divide-y divide-[#171613]/8 dark:divide-[#F5EFE3]/10">
-                    {passkeys.map((pk) => (
-                      <div key={pk.id} className="py-3 flex flex-col gap-2.5">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-semibold text-[#171613] dark:text-[#F5EFE3]">
-                                {pk.label}
-                              </span>
-                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono bg-[#E8DDCC]/75 dark:bg-white/10 text-[#171613] dark:text-[#F5EFE3]">
-                                {pk.backedUp ? 'Synced Passkey' : pk.deviceType === 'singleDevice' ? 'Device / Key' : 'Passkey'}
-                              </span>
-                            </div>
-                            <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] font-mono mt-0.5">
-                              Added {new Date(pk.createdAt).toLocaleDateString()}
-                              {pk.lastUsedAt
-                                ? ` · Last used ${new Date(pk.lastUsedAt).toLocaleString()}`
-                                : ' · Never used yet'}
-                            </div>
-                          </div>
-
-                          <GlassButton
-                            type="button"
-                            variant="glass"
-                            size="sm"
-                            disabled={removingPasskeyId === pk.id}
-                            onClick={async () => {
-                              setRemovingPasskeyId(pk.id);
-                              try {
-                                const res = await api.deletePasskey(pk.id);
-                                setPasskeys((prev) => prev.filter((item) => item.id !== pk.id));
-                                setReauthPasskeyTargetId(null);
-                                triggerHaptic('success');
-                                showNotice(res.message || 'Passkey removed.');
-                                api.getMySecurityEvents(20).then(setSecurityEvents).catch(() => {});
-                              } catch (err: any) {
-                                if (err?.code === 'REAUTH_REQUIRED' || err?.status === 403) {
-                                  setReauthPasskeyTargetId(pk.id);
-                                  setPasskeyReauthPassword('');
-                                  showNotice('Confirm your identity below before removing this passkey.');
-                                } else {
-                                  triggerHaptic('error');
-                                  showNotice(err?.message || 'Unable to remove passkey.');
-                                }
-                              } finally {
-                                setRemovingPasskeyId(null);
-                              }
-                            }}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>{removingPasskeyId === pk.id ? 'Removing...' : 'Remove'}</span>
-                          </GlassButton>
-                        </div>
-
-                        {reauthPasskeyTargetId === pk.id && (
-                          <div className="p-3 rounded-xl glass-subtle border border-[#D98BA5]/55 space-y-2 animate-sb-in">
-                            <div className="text-[11px] font-semibold text-[#171613] dark:text-[#F5EFE3]">
-                              Re-authentication required to remove &ldquo;{pk.label}&rdquo;:
-                            </div>
-                            <div className="flex flex-col sm:flex-row gap-2">
-                              <input
-                                type="password"
-                                autoComplete="current-password"
-                                value={passkeyReauthPassword}
-                                onChange={(e) => setPasskeyReauthPassword(e.target.value)}
-                                placeholder="Enter current password"
-                                className="flex-1 px-3 py-1.5 rounded-xl glass-input text-xs text-[#171613] dark:text-[#F5EFE3]"
-                              />
-                              <GlassButton
-                                type="button"
-                                variant="black"
-                                size="sm"
-                                disabled={!passkeyReauthPassword || isPasskeyReauthing}
-                                onClick={async () => {
-                                  setIsPasskeyReauthing(true);
-                                  try {
-                                    const res = await api.deletePasskey(pk.id, passkeyReauthPassword);
-                                    setPasskeys((prev) => prev.filter((item) => item.id !== pk.id));
-                                    setReauthPasskeyTargetId(null);
-                                    setPasskeyReauthPassword('');
-                                    triggerHaptic('success');
-                                    showNotice(res.message || 'Passkey removed.');
-                                    api.getMySecurityEvents(20).then(setSecurityEvents).catch(() => {});
-                                  } catch (err: any) {
-                                    triggerHaptic('error');
-                                    showNotice(err?.message || 'Password verification failed.');
-                                  } finally {
-                                    setIsPasskeyReauthing(false);
-                                  }
-                                }}
-                              >
-                                Confirm &amp; Remove
-                              </GlassButton>
-                              {webauthnSupported && (
-                                <GlassButton
-                                  type="button"
-                                  variant="pink"
-                                  size="sm"
-                                  disabled={isPasskeyReauthing}
-                                  onClick={async () => {
-                                    setIsPasskeyReauthing(true);
-                                    try {
-                                      const opts = await api.getPasskeyReauthOptions();
-                                      const assertion = await startAuthentication({ optionsJSON: opts });
-                                      await api.verifyPasskeyReauth(assertion);
-                                      const res = await api.deletePasskey(pk.id);
-                                      setPasskeys((prev) => prev.filter((item) => item.id !== pk.id));
-                                      setReauthPasskeyTargetId(null);
-                                      triggerHaptic('success');
-                                      showNotice(res.message || 'Passkey verified and removed.');
-                                      api.getMySecurityEvents(20).then(setSecurityEvents).catch(() => {});
-                                    } catch (err: any) {
-                                      triggerHaptic('error');
-                                      showNotice(formatPasskeyError(err, 'Passkey verification failed.'));
-                                    } finally {
-                                      setIsPasskeyReauthing(false);
-                                    }
-                                  }}
-                                >
-                                  <Fingerprint className="w-3.5 h-3.5" />
-                                  <span>Use Passkey</span>
-                                </GlassButton>
-                              )}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </GlassCard>
-            )}
-
-            {profile?.userId && (
-              <GlassCard tone="cream" padding="lg" className="flex flex-col gap-3.5 text-xs">
                 <div className="flex items-center gap-2 border-b border-[#171613]/10 dark:border-[#F5EFE3]/10 pb-3">
                   <Lock className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
                   <h3 className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3]">
@@ -1072,6 +877,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   onSubmit={async (e) => {
                     e.preventDefault();
                     if (!currentPasswordInput || !newPasswordInput) return;
+                    const pwdCheck = evaluatePasswordStrength(newPasswordInput, profile.handle);
+                    if (!pwdCheck.valid) {
+                      triggerHaptic('error');
+                      showNotice(pwdCheck.error || 'New password must be at least 10 characters and meet complexity rules.');
+                      return;
+                    }
                     setIsChangingPassword(true);
                     try {
                       const res = await api.changePassword(currentPasswordInput, newPasswordInput);
@@ -1091,29 +902,38 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       setIsChangingPassword(false);
                     }
                   }}
-                  className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
+                  className="space-y-3"
                 >
-                  <input
-                    type="password"
-                    autoComplete="current-password"
-                    required
-                    value={currentPasswordInput}
-                    onChange={(e) => setCurrentPasswordInput(e.target.value)}
-                    placeholder="Current password"
-                    className="px-3.5 py-2 rounded-xl glass-input text-xs text-[#171613] dark:text-[#F5EFE3]"
-                  />
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    required
-                    value={newPasswordInput}
-                    onChange={(e) => setNewPasswordInput(e.target.value)}
-                    placeholder="New strong password (8+ chars)"
-                    className="px-3.5 py-2 rounded-xl glass-input text-xs text-[#171613] dark:text-[#F5EFE3]"
-                  />
-                  <GlassButton type="submit" variant="black" size="sm" loading={isChangingPassword}>
-                    Update Password
-                  </GlassButton>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+                    <GlassPasswordInput
+                      autoComplete="current-password"
+                      required
+                      value={currentPasswordInput}
+                      onChange={(e) => setCurrentPasswordInput(e.target.value)}
+                      placeholder="Current password"
+                      visible={showCurrentPassword}
+                      onVisibleChange={setShowCurrentPassword}
+                      showStrengthFeedback={false}
+                      aria-label="Current password"
+                    />
+                    <GlassPasswordInput
+                      autoComplete="new-password"
+                      required
+                      value={newPasswordInput}
+                      onChange={(e) => setNewPasswordInput(e.target.value)}
+                      placeholder="New strong password (10+ chars)"
+                      visible={showNewPassword}
+                      onVisibleChange={setShowNewPassword}
+                      showStrengthFeedback
+                      strengthUsername={profile.handle}
+                      aria-label="New strong password"
+                    />
+                  </div>
+                  <div className="flex justify-end">
+                    <GlassButton type="submit" variant="black" size="sm" loading={isChangingPassword}>
+                      Update Password
+                    </GlassButton>
+                  </div>
                 </form>
 
                 {(profile.role === 'admin' || profile.role === 'moderator') && (
@@ -1226,9 +1046,128 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </GlassCard>
             )}
 
+            {profile?.userId && (
+              <GlassCard tone="cream" padding="lg" className="flex flex-col gap-3.5 text-xs">
+                <div className="flex items-center justify-between gap-2 border-b border-[#171613]/10 dark:border-[#F5EFE3]/10 pb-3">
+                  <div className="flex items-center gap-2">
+                    <Smartphone className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
+                    <h3 className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3]">
+                      10-Minute Reset Code (for Another Device)
+                    </h3>
+                  </div>
+                  {activeDeviceResetCode && resetCodeSecondsLeft > 0 && (
+                    <span className="font-mono text-[11px] px-2.5 py-0.5 rounded-md bg-[#F6E2E6] dark:bg-[#4A2532] text-[#171613] dark:text-[#F5EFE3] tabular-nums">
+                      Expires in {Math.floor(resetCodeSecondsLeft / 60)}:{String(resetCodeSecondsLeft % 60).padStart(2, '0')}
+                    </span>
+                  )}
+                </div>
+
+                <p className="text-[11px] text-[#635B52] dark:text-[#A89F95] leading-relaxed">
+                  Locked out on another phone or browser while still signed in here? Create a one-time reset code valid for <strong>10 minutes</strong> and enter it under <strong>Recovery → Signed-In Device</strong> on that device.
+                </p>
+
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (isGeneratingResetCode) return;
+                    setIsGeneratingResetCode(true);
+                    try {
+                      const res = await api.generateDeviceResetCode(deviceResetPassword || undefined);
+                      setActiveDeviceResetCode({ code: res.code, expiresAt: res.expiresAt });
+                      setDeviceResetPassword('');
+                      setCopiedDeviceResetCode(false);
+                      triggerHaptic('success');
+                      showNotice('One-time 10-minute reset code created.');
+                      api.getMySecurityEvents(20).then(setSecurityEvents).catch(() => {});
+                    } catch (err: any) {
+                      triggerHaptic('error');
+                      showNotice(err?.message || 'Unable to create 10-minute reset code.');
+                    } finally {
+                      setIsGeneratingResetCode(false);
+                    }
+                  }}
+                  className="flex flex-col sm:flex-row gap-2.5"
+                >
+                  <div className="relative flex-1">
+                    <input
+                      type={showDeviceResetPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      value={deviceResetPassword}
+                      onChange={(e) => setDeviceResetPassword(e.target.value)}
+                      placeholder="Re-enter your current password"
+                      className="w-full px-3.5 py-2 pr-9 rounded-xl glass-input text-xs text-[#171613] dark:text-[#F5EFE3]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowDeviceResetPassword((v) => !v)}
+                      aria-label={showDeviceResetPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
+                    >
+                      {showDeviceResetPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                  <GlassButton type="submit" variant="pink" size="sm" loading={isGeneratingResetCode}>
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>Generate 10-Minute Code</span>
+                  </GlassButton>
+                </form>
+
+                {activeDeviceResetCode && resetCodeSecondsLeft > 0 && (
+                  <div className="p-3.5 rounded-2xl glass-subtle border border-[#D98BA5]/55 space-y-2.5 animate-sb-in">
+                    <div className="text-[11px] font-semibold text-[#171613] dark:text-[#F5EFE3]">
+                      One-time reset code (expires in {Math.floor(resetCodeSecondsLeft / 60)}m {String(resetCodeSecondsLeft % 60).padStart(2, '0')}s):
+                    </div>
+                    <div className="px-3 py-2.5 rounded-xl bg-[#FFFCF7]/90 dark:bg-[#1E1C18] border border-[#171613]/10 dark:border-white/10 font-mono text-sm font-bold tracking-widest text-center text-[#171613] dark:text-[#F5EFE3] select-all">
+                      {activeDeviceResetCode.code}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <GlassButton
+                        type="button"
+                        variant="glass"
+                        size="sm"
+                        onClick={async () => {
+                          try {
+                            await navigator.clipboard.writeText(activeDeviceResetCode.code);
+                            setCopiedDeviceResetCode(true);
+                            triggerHaptic('success');
+                          } catch {
+                            showNotice('Clipboard unavailable; copy the code above manually.');
+                          }
+                        }}
+                      >
+                        {copiedDeviceResetCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedDeviceResetCode ? 'Copied' : 'Copy Code'}</span>
+                      </GlassButton>
+                      <GlassButton
+                        type="button"
+                        variant="black"
+                        size="sm"
+                        onClick={async () => {
+                          try {
+                            await api.revokeDeviceResetCode();
+                            setActiveDeviceResetCode(null);
+                            showNotice('Active device reset code cancelled.');
+                            api.getMySecurityEvents(20).then(setSecurityEvents).catch(() => {});
+                          } catch (err: any) {
+                            showNotice(err?.message || 'Unable to revoke reset code.');
+                          }
+                        }}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Revoke Code</span>
+                      </GlassButton>
+                    </div>
+                  </div>
+                )}
+              </GlassCard>
+            )}
+
             {profile?.userId && (() => {
               const isLegacyNoCodes = Boolean(
                 recoveryStatus && recoveryStatus.generatedAt === null && recoveryStatus.remainingCount === 0
+              );
+              const isRunningLow = Boolean(
+                !isLegacyNoCodes && recoveryStatus && recoveryStatus.remainingCount <= 2
               );
               return (
                 <GlassCard tone="cream" padding="lg" className="flex flex-col gap-3.5 text-xs">
@@ -1256,9 +1195,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       </span>
                     </div>
                   ) : (
-                    <p className="text-[11px] text-[#635B52] dark:text-[#A89F95] leading-relaxed">
-                      Existing recovery codes are stored as cryptographic hashes and cannot be viewed again. Regenerating requires re-authentication, immediately invalidates all unused codes, and shows 10 fresh single-use codes once.
-                    </p>
+                    <>
+                      {isRunningLow && (
+                        <div className="p-3 rounded-xl bg-[#F6E2E6]/75 dark:bg-[#4A2532]/55 border border-[#D98BA5]/55 text-[11px] text-[#171613] dark:text-[#F5EFE3] leading-relaxed flex items-start gap-2">
+                          <ShieldAlert className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0 mt-0.5" />
+                          <span>
+                            <strong>Running low:</strong> You only have <strong>{recoveryStatus?.remainingCount ?? 0}</strong> unused recovery {recoveryStatus?.remainingCount === 1 ? 'code' : 'codes'} left. Generate 10 fresh codes below before you run out.
+                          </span>
+                        </div>
+                      )}
+                      <p className="text-[11px] text-[#635B52] dark:text-[#A89F95] leading-relaxed">
+                        Existing recovery codes are stored as cryptographic hashes and cannot be viewed again. Regenerating requires re-entering your password, immediately invalidates all unused codes, and shows 10 fresh single-use codes once.
+                      </p>
+                    </>
                   )}
 
                   <form
@@ -1308,44 +1257,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       <RefreshCw className="w-3.5 h-3.5" />
                       <span>{isLegacyNoCodes ? 'Generate 10 Recovery Codes' : 'Regenerate 10 Codes'}</span>
                     </GlassButton>
-                    {passkeys.length > 0 && webauthnSupported && (
-                      <GlassButton
-                        type="button"
-                        variant="glass"
-                        size="sm"
-                        disabled={isRegeneratingCodes}
-                        onClick={async () => {
-                          setIsRegeneratingCodes(true);
-                          try {
-                            const opts = await api.getPasskeyReauthOptions();
-                            const assertion = await startAuthentication({ optionsJSON: opts });
-                            await api.verifyPasskeyReauth(assertion);
-                            const res = await api.regenerateRecoveryCodes(undefined, true);
-                            const nextStatus: RecoveryCodeStatus = {
-                              remainingCount: res.remainingCount,
-                              totalCount: res.totalCount,
-                              generatedAt: res.generatedAt,
-                              needsInitialSetup: false,
-                            };
-                            setFreshRecoveryCodes(res.recoveryCodes);
-                            setRecoveryStatus(nextStatus);
-                            onRecoveryStatusChanged?.(nextStatus);
-                            setCopiedFreshCodes(false);
-                            triggerHaptic('success');
-                            showNotice('Passkey verified. 10 new recovery codes generated.');
-                            api.getMySecurityEvents(20).then(setSecurityEvents).catch(() => {});
-                          } catch (err: any) {
-                            triggerHaptic('error');
-                            showNotice(formatPasskeyError(err, 'Passkey verification failed.'));
-                          } finally {
-                            setIsRegeneratingCodes(false);
-                          }
-                        }}
-                      >
-                        <Fingerprint className="w-3.5 h-3.5" />
-                        <span>Use Passkey</span>
-                      </GlassButton>
-                    )}
                   </form>
 
                   {freshRecoveryCodes && freshRecoveryCodes.length > 0 && (
@@ -1431,7 +1342,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 </div>
 
                 <p className="text-[11px] text-[#635B52] dark:text-[#A89F95] leading-relaxed">
-                  Audit history of sign-ins, password changes, passkey updates, session revocations, and recovery actions on your account. Secrets, passwords, and tokens are never logged.
+                  Audit history of sign-ins, password changes, 10-minute device reset codes, session revocations, and recovery actions on your account. Secrets, passwords, and tokens are never logged.
                 </p>
 
                 {isLoadingEvents && securityEvents.length === 0 ? (
@@ -1790,7 +1701,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </div>
 
               <p className="text-xs text-[#171613]/85 dark:text-[#F5EFE3]/85 leading-relaxed">
-                This action is irreversible. Type <code className="font-mono font-bold">PERMANENTLY_DELETE</code> and confirm with your current password or a registered passkey to erase your profile, content, sessions, and place a SHA-256 deletion tombstone.
+                This action is irreversible. Type <code className="font-mono font-bold">PERMANENTLY_DELETE</code> and re-enter your current password to erase your profile, content, sessions, and place a SHA-256 deletion tombstone.
               </p>
 
               {deleteError && (
@@ -1840,37 +1751,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 </GlassButton>
               </div>
 
-              {passkeys.length > 0 && webauthnSupported && (
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <span className="text-[11px] text-[#635B52] dark:text-[#A89F95]">
-                    Or verify identity with your device passkey instead of typing your password:
-                  </span>
-                  <GlassButton
-                    type="button"
-                    variant="glass"
-                    size="sm"
-                    disabled={deleteConfirmationInput.trim() !== 'PERMANENTLY_DELETE' || isDeletingAccount}
-                    onClick={async () => {
-                      if (deleteConfirmationInput.trim() !== 'PERMANENTLY_DELETE') return;
-                      setIsDeletingAccount(true);
-                      setDeleteError(null);
-                      try {
-                        const opts = await api.getPasskeyReauthOptions();
-                        const assertion = await startAuthentication({ optionsJSON: opts });
-                        await api.verifyPasskeyReauth(assertion);
-                        await api.deleteAccountPermanently('User self-service deletion via Settings (Passkey verified)');
-                        if (onLogout) onLogout();
-                      } catch (e: any) {
-                        setDeleteError(formatPasskeyError(e, 'Passkey verification failed.'));
-                        setIsDeletingAccount(false);
-                      }
-                    }}
-                  >
-                    <Fingerprint className="w-3.5 h-3.5" />
-                    <span>Verify Passkey &amp; Delete</span>
-                  </GlassButton>
-                </div>
-              )}
             </div>
           </GlassCard>
         )}

@@ -20,7 +20,6 @@ export default defineConfig(() => {
         'react/jsx-runtime',
         'react/jsx-dev-runtime',
         'lucide-react',
-        '@simplewebauthn/browser',
         'leaflet',
       ],
     },
@@ -48,6 +47,15 @@ export default defineConfig(() => {
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      warmup: {
+        clientFiles: [
+          './src/main.tsx',
+          './src/App.tsx',
+          './src/components/auth/WelcomeScreen.tsx',
+          './src/components/auth/AuthModal.tsx',
+          './src/pages/HomePage.tsx',
+        ],
+      },
     },
   };
 });

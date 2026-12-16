@@ -151,6 +151,19 @@ export function generateRecoveryCodes(count = 10): string[] {
   return Array.from(codes);
 }
 
+/**
+ * Generates a high-entropy 12-character one-time reset code (XXXX-XXXX-XXXX)
+ * for signing in / resetting a forgotten password from a second device within 10 minutes.
+ */
+export function generateDeviceResetCode(): string {
+  const bytes = crypto.randomBytes(12);
+  let raw = '';
+  for (let i = 0; i < 12; i++) {
+    raw += RECOVERY_ALPHABET[bytes[i] & 31];
+  }
+  return `${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}`;
+}
+
 export function normalizeRecoveryCode(rawCode: unknown): string {
   return String(rawCode || '')
     .toUpperCase()
@@ -217,17 +230,17 @@ export function hashSessionToken(rawToken: string): string {
 }
 
 /**
- * Enforces strong password policy: >=8 chars, upper, lower, digit, symbol, not common weak password.
+ * Enforces strong password policy: >=10 chars, upper, lower, digit, symbol, not common weak password.
  */
 export function validateStrongPassword(
   password: string,
   disallowedTerms: string[] = []
 ): { valid: boolean; error?: string } {
   if (!password || typeof password !== 'string') {
-    return { valid: false, error: 'Password must be at least 8 characters long.' };
+    return { valid: false, error: 'Password must be at least 10 characters long.' };
   }
-  if (password.length < 8) {
-    return { valid: false, error: 'Password must be at least 8 characters long.' };
+  if (password.length < 10) {
+    return { valid: false, error: 'Password must be at least 10 characters long.' };
   }
   if (password.length > 128) {
     return { valid: false, error: 'Password must not exceed 128 characters.' };
@@ -450,8 +463,6 @@ export const PRIVILEGED_AUTH_LIMITS = {
   maxRecoveryAttemptsPer15m: 3,
   maxReauthAttempts: 3,
 };
-
-export const REQUIRE_ADMIN_PASSKEY = process.env.REQUIRE_ADMIN_PASSKEY === 'true';
 
 export function isPrivilegedRole(role?: string | null): boolean {
   return role === 'admin' || role === 'moderator';

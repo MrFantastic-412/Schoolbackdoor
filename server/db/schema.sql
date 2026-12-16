@@ -530,54 +530,6 @@ CREATE TABLE IF NOT EXISTS bot_challenges (
 
 CREATE INDEX IF NOT EXISTS idx_bot_challenges_expires ON bot_challenges(expires_at);
 
--- 17e. Passkeys / WebAuthn Credentials & Challenges (Prepared for Stage 3C)
-CREATE TABLE IF NOT EXISTS webauthn_credentials (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL,
-  credential_id TEXT UNIQUE NOT NULL,
-  public_key TEXT NOT NULL,
-  counter INTEGER NOT NULL DEFAULT 0,
-  transports_json TEXT,
-  device_type TEXT,
-  backed_up INTEGER NOT NULL DEFAULT 0,
-  aaguid TEXT,
-  label TEXT NOT NULL DEFAULT 'Passkey',
-  last_used_at DATETIME,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_webauthn_creds_user ON webauthn_credentials(user_id);
-
-CREATE TABLE IF NOT EXISTS webauthn_challenges (
-  id TEXT PRIMARY KEY,
-  user_id TEXT,
-  challenge TEXT UNIQUE NOT NULL,
-  ceremony_type TEXT NOT NULL CHECK(ceremony_type IN ('registration', 'authentication')),
-  purpose TEXT NOT NULL DEFAULT 'login',
-  rp_id TEXT NOT NULL,
-  expires_at DATETIME NOT NULL,
-  used_at DATETIME,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_webauthn_challenges_expires ON webauthn_challenges(expires_at);
-CREATE INDEX IF NOT EXISTS idx_webauthn_challenges_purpose ON webauthn_challenges(challenge, ceremony_type, purpose);
-
-CREATE TABLE IF NOT EXISTS passkey_recovery_tokens (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL,
-  token_hash TEXT UNIQUE NOT NULL,
-  credential_id TEXT NOT NULL,
-  expires_at DATETIME NOT NULL,
-  used_at DATETIME,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_passkey_recovery_expires ON passkey_recovery_tokens(expires_at);
-
 -- 18. User Blocks (Restricted direct communications)
 CREATE TABLE IF NOT EXISTS user_blocks (
   id TEXT PRIMARY KEY,

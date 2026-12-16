@@ -17,6 +17,7 @@ const TEST_DB_PATH = path.join(TMP_DIR, 'loadtest.db');
 const TEST_BACKUP_DIR = path.join(TMP_DIR, 'backups');
 process.env.SCHOOLBACKDOOR_DB_PATH = TEST_DB_PATH;
 process.env.SCHOOLBACKDOOR_BACKUP_DIR = TEST_BACKUP_DIR;
+process.env.SCHOOLBACKDOOR_SEED_DEMO = '1';
 
 interface VirtualUser {
   id: string;

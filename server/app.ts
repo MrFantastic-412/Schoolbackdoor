@@ -1,15 +1,38 @@
 import express from 'express';
 import type { Request, Response, NextFunction, Express } from 'express';
+import crypto from 'node:crypto';
 import zlib from 'node:zlib';
-import { initDatabase } from './db/database.js';
+import { initDatabase, db, getPoolStats, getLastSchemaVerificationReport } from './db/database.js';
+import { verifyDatabaseSchema, type SchemaVerificationReport } from './db/verifySchema.js';
 import { seedInitialData } from './db/seed.js';
 import { apiRouter } from './routes/api.js';
 import { adminSecurityService } from './services/adminSecurityService.js';
 import { adminControlService } from './services/adminControlService.js';
 import { logger } from './utils/logger.js';
-import { db } from './db/database.js';
+import { cache } from './utils/cache.js';
 import { authService, AuthRateLimitError, verifyPassword } from './services/authService.js';
 import { recordSecurityEvent } from './utils/security.js';
+
+declare global {
+  namespace Express {
+    interface Request {
+      requestId?: string;
+    }
+  }
+}
+
+const REQUIRED_AUTH_TABLES = [
+  'users',
+  'user_profiles',
+  'sessions',
+  'recovery_codes',
+  'account_lockouts',
+  'bot_challenges',
+  'login_attempts',
+  'registration_idempotency',
+  'password_resets',
+  'security_events',
+] as const;
 
 let initPromise: Promise<void> | null = null;
 
@@ -190,7 +213,8 @@ const renderCompliancePage = (title: string, badge: string, bodyHtml: string) =>
 </body>
 </html>`;
 
-export function jsonErrorMiddleware(err: any, _req: Request, res: Response, _next: NextFunction) {
+export function jsonErrorMiddleware(err: any, req: Request, res: Response, _next: NextFunction) {
+  const requestId = req.requestId || crypto.randomUUID();
   const rawStatus =
     err?.type === 'entity.too.large'
       ? 413
@@ -201,9 +225,13 @@ export function jsonErrorMiddleware(err: any, _req: Request, res: Response, _nex
   const code =
     err?.type === 'entity.too.large'
       ? 'IMAGE_TOO_LARGE'
-      : status < 500 && typeof err?.code === 'string'
-        ? err.code
-        : undefined;
+      : err?.type === 'entity.parse.failed'
+        ? 'MALFORMED_JSON'
+        : status < 500 && typeof err?.code === 'string'
+          ? err.code
+          : status >= 500
+            ? 'INTERNAL_ERROR'
+            : undefined;
   const message =
     err?.type === 'entity.too.large'
       ? 'Image upload exceeds the maximum allowed size of 20MB.'
@@ -213,31 +241,92 @@ export function jsonErrorMiddleware(err: any, _req: Request, res: Response, _nex
           ? 'Internal server error.'
           : err?.message || 'Request failed.';
 
+  if (status >= 500) {
+    logger.error('API', 'Unhandled server error', {
+      requestId,
+      method: req.method,
+      path: req.path,
+      status,
+      code,
+      errorMessage: err?.message || 'Unknown error',
+    });
+  }
+
   if (res.headersSent) {
     res.end();
     return;
   }
-  res.status(status).json(code ? { error: message, code } : { error: message });
+  res.status(status).json(code ? { error: message, code, requestId } : { error: message, requestId });
 }
 
 export function createServerApp(): Express {
   const app = express();
   const isProduction = process.env.NODE_ENV === 'production';
+  const trustProxyHops = Math.min(5, Math.max(1, Number(process.env.TRUST_PROXY_HOPS) || 1));
 
-  app.set('trust proxy', 1);
+  app.set('trust proxy', trustProxyHops);
   app.disable('x-powered-by');
+
+  // Assign correlation requestId early so every response (including compression & CORS denials) carries X-Request-Id
+  app.use((req, res, next) => {
+    const incomingId = typeof req.headers['x-request-id'] === 'string' ? req.headers['x-request-id'].trim() : '';
+    const requestId = /^[a-zA-Z0-9._-]{8,64}$/.test(incomingId) ? incomingId : crypto.randomUUID();
+    req.requestId = requestId;
+    res.setHeader('X-Request-Id', requestId);
+    next();
+  });
+
   app.use(express.json({ limit: '32mb' }));
   app.use(express.urlencoded({ extended: true, limit: '32mb' }));
   app.use(compressionMiddleware);
 
+  // Wrap /api/* res.json after compressionMiddleware so every >=400 JSON payload includes requestId and logs server errors safely
+  app.use('/api', (req, res, next) => {
+    const requestId = req.requestId || crypto.randomUUID();
+    const originalJson = res.json.bind(res);
+    res.json = ((body: any) => {
+      let finalBody = body;
+      if (res.statusCode >= 400 && body && typeof body === 'object' && !Array.isArray(body)) {
+        finalBody = body.requestId ? body : { ...body, requestId };
+        if (res.statusCode >= 500) {
+          logger.error('API', `Server error (${res.statusCode})`, {
+            requestId,
+            method: req.method,
+            path: req.originalUrl.split('?')[0],
+            status: res.statusCode,
+            code: finalBody.code,
+            ip: req.ip,
+            reason: typeof finalBody.error === 'string' ? finalBody.error.slice(0, 180) : undefined,
+          });
+        } else if (res.statusCode === 403) {
+          logger.info('API', 'Access denied (403)', {
+            requestId,
+            method: req.method,
+            path: req.originalUrl.split('?')[0],
+            status: res.statusCode,
+            code: finalBody.code,
+            ip: req.ip,
+            reason: typeof finalBody.error === 'string' ? finalBody.error.slice(0, 180) : undefined,
+          });
+        }
+      }
+      return originalJson(finalBody);
+    }) as typeof res.json;
+    next();
+  });
+
   const explicitAllowedOrigins = new Set(
     [
       process.env.APP_URL,
+      process.env.FRONTEND_URL,
+      process.env.CF_PAGES_URL,
       ...(process.env.ALLOWED_ORIGINS || '')
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean),
-    ].filter(Boolean) as string[]
+    ]
+      .filter(Boolean)
+      .map((s) => String(s).trim().replace(/\/+$/, ''))
   );
 
   app.use((req, res, next) => {
@@ -300,13 +389,18 @@ export function createServerApp(): Express {
       res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS, PATCH');
       res.header(
         'Access-Control-Allow-Headers',
-        'Origin, X-Requested-With, Content-Type, Accept, Authorization'
+        'Origin, X-Requested-With, Content-Type, Accept, Authorization, Idempotency-Key'
       );
+      res.header('Access-Control-Expose-Headers', 'X-Request-Id');
     }
 
     if (req.method === 'OPTIONS') {
       if (origin && !isAllowedOrigin) {
-        res.status(403).json({ error: 'Origin not allowed.' });
+        res.status(403).json({
+          error: 'Origin not allowed.',
+          code: 'CORS_ORIGIN_DENIED',
+          requestId: req.requestId,
+        });
         return;
       }
       res.sendStatus(200);
@@ -326,16 +420,24 @@ export function createServerApp(): Express {
     if ((req.path.startsWith('/api') || req.path === '/account-deletion') && isStateChanging) {
       if (origin && !isAllowedOrigin) {
         if (req.path.startsWith('/api')) {
-          res.status(403).json({ error: 'Cross-origin state-changing request denied.' });
+          res.status(403).json({
+            error: 'Cross-origin state-changing request denied.',
+            code: 'CORS_ORIGIN_DENIED',
+            requestId: req.requestId,
+          });
         } else {
           res.status(403).type('text/plain').send('Cross-origin form submission denied.');
         }
         return;
       }
       const secFetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
-      if (secFetchSite === 'cross-site') {
+      if (secFetchSite === 'cross-site' && !(origin && isAllowedOrigin)) {
         if (req.path.startsWith('/api')) {
-          res.status(403).json({ error: 'Cross-site request blocked by CSRF policy.' });
+          res.status(403).json({
+            error: 'Cross-site request blocked by CSRF policy.',
+            code: 'CSRF_CROSS_SITE_BLOCKED',
+            requestId: req.requestId,
+          });
         } else {
           res.status(403).type('text/plain').send('Cross-site form submission blocked.');
         }
@@ -348,7 +450,11 @@ export function createServerApp(): Express {
           contentType.includes('multipart/form-data') ||
           contentType.includes('text/plain')
         ) {
-          res.status(415).json({ error: 'Unsupported Content-Type. Use application/json.' });
+          res.status(415).json({
+            error: 'Unsupported Content-Type. Use application/json.',
+            code: 'UNSUPPORTED_CONTENT_TYPE',
+            requestId: req.requestId,
+          });
           return;
         }
       }
@@ -383,7 +489,7 @@ export function createServerApp(): Express {
         <p><strong>Effective Date:</strong> November 2026 · <strong>Platform:</strong> Schoolbackdoor (Independent Student Social Network)</p>
         <h2>1. Data We Collect &amp; Why</h2>
         <ul>
-          <li><strong>Account Credentials:</strong> Your unique @username handle, display name, Argon2id password hash, optional WebAuthn passkeys, and hashed single-use recovery codes. No email address, phone number, or third-party messaging account is required or collected for sign-in or recovery.</li>
+          <li><strong>Account Credentials:</strong> Your unique @username handle, display name, Argon2id password hash, hashed single-use recovery codes, and temporary hashed 10-minute reset codes when requested from a signed-in device. No email address, phone number, or third-party messaging account is required or collected for sign-in or recovery.</li>
           <li><strong>Optional Profile Details:</strong> Department, hostel/area, bio, and avatar that you choose to display. Private messages are never shown publicly.</li>
           <li><strong>Coarse Area Preferences:</strong> Optional campus/neighborhood area tags only when explicitly enabled. Precise GPS coordinates are never stored on our servers.</li>
         </ul>
@@ -533,9 +639,24 @@ export function createServerApp(): Express {
         details: { tombstoneId: outcome.tombstoneId },
       });
 
+      const isHttps =
+        req.secure ||
+        String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https' ||
+        (isProduction && String(req.hostname || '').toLowerCase() !== 'localhost' && String(req.hostname || '').toLowerCase() !== '127.0.0.1');
+      const reqOrigin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+      const reqHost = typeof req.headers.host === 'string' ? req.headers.host.trim() : '';
+      let isCrossSiteOrigin = false;
+      if (isHttps && reqOrigin && reqHost) {
+        try {
+          isCrossSiteOrigin = new URL(reqOrigin).host !== reqHost;
+        } catch {
+          isCrossSiteOrigin = false;
+        }
+      }
+      const clearAttrs = `HttpOnly; ${isCrossSiteOrigin && isHttps ? 'SameSite=None' : 'SameSite=Strict'}; Path=/; Max-Age=0${isHttps ? '; Secure' : ''}`;
       res.setHeader('Set-Cookie', [
-        'sb_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0',
-        'sb_refresh=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0',
+        `sb_session=; ${clearAttrs}`,
+        `sb_refresh=; ${clearAttrs}`,
       ]);
 
       if (wantsJson) {
@@ -558,8 +679,85 @@ export function createServerApp(): Express {
     }
   });
 
-  // Mount API router under /api, with dedicated JSON error/404 handling
+  // Health check verifying SQLite connectivity, auth tables, indexes, and foreign keys (returns zero secrets)
+  app.get('/api/health', (req: Request, res: Response) => {
+    const requestId = req.requestId || crypto.randomUUID();
+    const clusterWorkers = Math.max(1, Number(process.env.CLUSTER_WORKERS) || 1);
+    let databaseConnected = false;
+    let missingAuthTables: string[] = [...REQUIRED_AUTH_TABLES];
+    let schemaReport: SchemaVerificationReport | null = null;
+
+    try {
+      const ping = db.prepare('SELECT 1 AS ok').get() as { ok?: number } | undefined;
+      databaseConnected = ping?.ok === 1;
+      if (databaseConnected) {
+        const placeholders = REQUIRED_AUTH_TABLES.map(() => '?').join(', ');
+        const rows = db
+          .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (${placeholders})`)
+          .all(...REQUIRED_AUTH_TABLES) as Array<{ name: string }>;
+        const present = new Set(rows.map((r) => r.name));
+        missingAuthTables = REQUIRED_AUTH_TABLES.filter((t) => !present.has(t));
+        schemaReport = verifyDatabaseSchema(db, { includeForeignKeyScan: false });
+      }
+    } catch (err: any) {
+      logger.error('Health', 'Database health check failed', {
+        requestId,
+        errorMessage: err?.message || 'SQLite probe error',
+      });
+    }
+
+    const startupReport = getLastSchemaVerificationReport();
+    const authTablesReady = databaseConnected && missingAuthTables.length === 0;
+    const schemaReady = Boolean(databaseConnected && schemaReport?.ok);
+    const healthy = databaseConnected && authTablesReady && schemaReady;
+
+    res.status(healthy ? 200 : 503).json({
+      status: healthy ? 'ok' : 'degraded',
+      requestId,
+      app: 'Schoolbackdoor API',
+      database: 'SQLite 3.51 (Node 22 native WAL)',
+      databaseConnected,
+      authTablesReady,
+      missingAuthTables,
+      schema: schemaReport
+        ? {
+            ready: schemaReport.ok,
+            foreignKeysEnabled: schemaReport.foreignKeysEnabled,
+            journalMode: schemaReport.journalMode,
+            totalTables: schemaReport.totalTables,
+            totalIndexes: schemaReport.totalIndexes,
+            missingTablesCount: schemaReport.missingTables.length,
+            missingColumnsCount: schemaReport.missingColumns.length,
+            missingIndexesCount: schemaReport.missingIndexes.length,
+            missingForeignKeysCount: schemaReport.missingForeignKeys.length,
+            startupForeignKeyViolations: startupReport?.foreignKeyViolationsCount ?? 0,
+          }
+        : null,
+      timestamp: new Date().toISOString(),
+      dbPool: getPoolStats(),
+      cache: cache.getStats(),
+      realtime: {
+        mode: isServerlessRuntime() ? 'polling' : 'sse',
+        sseSupported: !isServerlessRuntime(),
+        pollIntervalMs: 4000,
+      },
+      scaling: {
+        clusterWorkers,
+        mode: clusterWorkers > 1 ? 'multi-worker' : 'single-process',
+        cdnConfigured: Boolean(process.env.CDN_BASE_URL),
+      },
+    });
+  });
+
+  // Mount API router under /api, with strict JSON 404 & error handling so /api/* never returns HTML
   app.use('/api', apiRouter);
+  app.use('/api', (req: Request, res: Response) => {
+    res.status(404).json({
+      error: 'API endpoint not found.',
+      code: 'NOT_FOUND',
+      requestId: req.requestId,
+    });
+  });
   app.use('/api', jsonErrorMiddleware);
 
   return app;

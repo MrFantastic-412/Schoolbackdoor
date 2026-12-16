@@ -205,7 +205,7 @@ export const PoliciesPage: React.FC<PoliciesPageProps> = ({
                   <p>We collect only what is needed to run your account cleanly:</p>
                   <ul className="list-disc pl-5 mt-1.5 space-y-1 text-xs">
                     <li>
-                      <strong className="text-[#171613] dark:text-[#F5EFE3]">Account Credentials:</strong> Unique username handle (<code>@username</code>), Argon2id password hash, optional WebAuthn passkeys, and hashed single-use recovery codes.
+                      <strong className="text-[#171613] dark:text-[#F5EFE3]">Account Credentials:</strong> Unique username handle (<code>@username</code>), Argon2id password hash, 10-minute single-use device reset codes when requested, and hashed single-use recovery codes.
                     </li>
                     <li>
                       <strong className="text-[#171613] dark:text-[#F5EFE3]">Optional Profile Details:</strong> Display name, biography, department, academic level, hostel/area, and avatar color choice.
@@ -569,7 +569,7 @@ export const PoliciesPage: React.FC<PoliciesPageProps> = ({
                   <div className="p-3.5 rounded-xl glass-subtle">
                     <strong className="text-[#171613] dark:text-[#F5EFE3] block mb-1">Recovery Codes &amp; Account Lockout</strong>
                     <p className="text-[#635B52] dark:text-[#A89F95]">
-                      Use any unused single-use recovery code to reset your password anytime. If you lose your password, passkey, and all recovery codes, support cannot recover the account.
+                      Use any unused single-use recovery code or a 10-minute reset code generated from another signed-in device to reset your password anytime. If you lose your password, have no signed-in device, and have no recovery codes left, support cannot recover the account.
                     </p>
                   </div>
                   <div className="p-3.5 rounded-xl glass-subtle">

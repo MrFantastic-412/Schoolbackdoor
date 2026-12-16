@@ -13,6 +13,7 @@ import {
   validateStrongPassword,
   sanitizeInputText,
   generateRecoveryCodes,
+  generateDeviceResetCode,
   normalizeRecoveryCode,
   hashRecoveryCode,
   verifyRecoveryCodeHash,
@@ -23,7 +24,6 @@ import {
   SESSION_POLICY,
   PRIVILEGED_SESSION_POLICY,
   PRIVILEGED_AUTH_LIMITS,
-  REQUIRE_ADMIN_PASSKEY,
   isPrivilegedRole,
   getSessionPolicyForRole,
   parseDeviceFromUserAgent,
@@ -47,6 +47,7 @@ const DUMMY_RECOVERY_SALT = '00112233445566778899aabbccddeeff';
 const DUMMY_RECOVERY_HASH = '0'.repeat(64);
 const GENERIC_LOGIN_ERROR = 'Invalid username or password.';
 const GENERIC_RECOVERY_ERROR = 'Invalid username or recovery code. Please check your details and try again.';
+const GENERIC_DEVICE_RESET_ERROR = 'Invalid username, invalid reset code, or the 10-minute code has expired.';
 
 export class AuthRateLimitError extends Error {
   status = 429;
@@ -144,6 +145,46 @@ export const authService = {
     }
 
     return { valid: true, normalized: username };
+  },
+
+  /**
+   * Rate-limited live @username availability check for signup.
+   * Returns only format validity + availability boolean; never leaks user IDs or PII.
+   */
+  checkUsernameAvailability(
+    rawUsername: string,
+    ipAddress?: string
+  ): { valid: boolean; available: boolean; normalized: string; reason?: string } {
+    const bucketKey = `chkuser:${ipAddress || 'unknown'}`;
+    if (!checkRateLimit(bucketKey, 45, RATE_LIMIT_WINDOW_MS, ipAddress)) {
+      throw new AuthRateLimitError('Too many username checks. Please wait a moment and try again.', 300);
+    }
+    recordRateLimitEvent(bucketKey, false, ipAddress);
+
+    const validation = this.validateUsername(rawUsername);
+    if (!validation.valid) {
+      return {
+        valid: false,
+        available: false,
+        normalized: validation.normalized,
+        reason: validation.error || 'Invalid username format.',
+      };
+    }
+
+    const existingUser = db
+      .prepare('SELECT 1 FROM users WHERE LOWER(COALESCE(username, \'\')) = LOWER(?) LIMIT 1')
+      .get(validation.normalized);
+    const existingProfile = db
+      .prepare('SELECT 1 FROM user_profiles WHERE LOWER(COALESCE(handle, \'\')) = LOWER(?) LIMIT 1')
+      .get(validation.normalized);
+
+    const taken = Boolean(existingUser || existingProfile);
+    return {
+      valid: true,
+      available: !taken,
+      normalized: validation.normalized,
+      ...(taken ? { reason: 'This @username is already taken.' } : {}),
+    };
   },
 
   /**
@@ -1070,30 +1111,6 @@ export const authService = {
       }
     }
 
-    if (userRow.role === 'admin') {
-      const passkeyRow = db
-        .prepare('SELECT COUNT(*) as c FROM webauthn_credentials WHERE user_id = ?')
-        .get(userRow.id) as { c: number } | undefined;
-      const passkeyCount = Number(passkeyRow?.c || 0);
-      if (REQUIRE_ADMIN_PASSKEY && passkeyCount > 0) {
-        const err: any = new Error('Admin passkey authentication is required on this server. Please sign in with your registered passkey.');
-        err.status = 403;
-        err.code = 'PASSKEY_REQUIRED';
-        throw err;
-      }
-      if (passkeyCount === 0) {
-        recordSecurityEvent({
-          userId: userRow.id,
-          eventType: 'ADMIN_PASSKEY_RECOMMENDED',
-          severity: 'warning',
-          identifier: userRow.username || trimmedId,
-          ipAddress,
-          userAgent,
-          details: { reason: 'admin_has_no_passkey_registered' },
-        });
-      }
-    }
-
     this.recordLoginAttempt(trimmedId, true, ipAddress, userRow.id);
     db.prepare('UPDATE users SET last_reauthenticated_at = CURRENT_TIMESTAMP WHERE id = ?').run(userRow.id);
 
@@ -1135,7 +1152,12 @@ export const authService = {
    * - Issues short-lived 15-minute access token + rotating 30-day sliding refresh token with a 90-day hard session ceiling.
    * - Stores ONLY SHA-256 hashes in SQLite.
    */
-  createSession(userId: string, ipAddress?: string, userAgent?: string, authMethod: 'password' | 'passkey' | 'recovery_code' = 'password') {
+  createSession(
+    userId: string,
+    ipAddress?: string,
+    userAgent?: string,
+    authMethod: 'password' | 'recovery_code' | 'device_reset_code' = 'password'
+  ) {
     const userRoleRow = db.prepare('SELECT role, username FROM users WHERE id = ?').get(userId) as
       | { role?: string; username?: string | null }
       | undefined;
@@ -1749,7 +1771,7 @@ export const authService = {
   },
 
   /**
-   * Regenerates 10 fresh single-use recovery codes after verifying current password or recent step-up passkey re-auth.
+   * Regenerates 10 fresh single-use recovery codes after verifying current password (or recent re-auth).
    * Immediately invalidates all previous unused codes and returns plaintext codes ONCE.
    */
   regenerateRecoveryCodes(
@@ -1757,7 +1779,7 @@ export const authService = {
     currentPassword: string,
     ipAddress?: string,
     userAgent?: string,
-    options?: { hasRecentReauth?: boolean; usePasskeyReauth?: boolean }
+    options?: { hasRecentReauth?: boolean }
   ) {
     const bucketKey = `regen:${userId}`;
     if (!checkRateLimit(bucketKey, MAX_FAILED_ATTEMPTS, RATE_LIMIT_WINDOW_MS, ipAddress)) {
@@ -1783,11 +1805,11 @@ export const authService = {
           ipAddress,
           userAgent,
         });
-        throw new Error('Incorrect password. Enter your current password to regenerate recovery codes.');
+        throw new Error('Incorrect password. Re-enter your current password to regenerate recovery codes.');
       }
-    } else if (!options?.usePasskeyReauth || !options?.hasRecentReauth) {
+    } else if (!options?.hasRecentReauth) {
       const err: any = new Error(
-        'Please re-authenticate with your password or passkey before generating recovery codes.'
+        'Please re-enter your password before generating recovery codes.'
       );
       err.status = 403;
       err.code = 'REAUTH_REQUIRED';
@@ -1840,7 +1862,7 @@ export const authService = {
         details: {
           count: plainCodes.length,
           isInitialGeneration,
-          reauthMethod: suppliedPassword ? 'password' : 'passkey',
+          reauthMethod: 'password',
         },
       });
 
@@ -1889,17 +1911,16 @@ export const authService = {
       ACCOUNT_REGISTERED: 'Account created',
       LOGIN_SUCCESS: 'Signed in',
       LOGIN_FAILED: 'Failed sign-in attempt',
-      PASSKEY_ADDED: 'Passkey added',
-      PASSKEY_REGISTERED: 'Passkey added',
-      PASSKEY_REAUTHENTICATED: 'Passkey verified',
-      PASSKEY_REMOVED: 'Passkey removed',
-      PASSKEY_COUNTER_ANOMALY: 'Blocked suspicious passkey sign-in',
       PASSWORD_CHANGED: 'Password changed',
       PASSWORD_RESET_COMPLETED: 'Password reset completed',
       RECOVERY_CODE_USED: 'Single-use recovery code used',
       RECOVERY_CODES_REGENERATED: 'Recovery codes generated',
       RECOVERY_CODE_REGEN_FAILED: 'Failed recovery code generation attempt',
       RECOVERY_CODE_FAILED: 'Failed recovery code attempt',
+      DEVICE_RESET_CODE_CREATED: '10-minute device reset code generated',
+      DEVICE_RESET_CODE_REVOKED: '10-minute device reset code cancelled',
+      DEVICE_RESET_CODE_USED: '10-minute device reset code used',
+      DEVICE_RESET_CODE_FAILED: 'Failed 10-minute device reset code attempt',
       USER_REVOKED_SESSION: 'Signed out a device session',
       USER_REVOKED_OTHER_SESSIONS: 'Signed out all other devices',
       USER_REVOKED_ALL_SESSIONS: 'Signed out everywhere',
@@ -1912,7 +1933,6 @@ export const authService = {
       PRIVILEGED_REAUTH_FAILED: 'Failed privileged identity re-check',
       PRIVILEGED_USER_CREATED: 'Privileged account created via CLI',
       PRIVILEGED_USER_PROMOTED: 'Account promoted to privileged role',
-      ADMIN_PASSKEY_RECOMMENDED: 'Admin passkey enrollment recommended',
     };
 
     return rows.map((row) => {
@@ -1947,14 +1967,12 @@ export const authService = {
       }
 
       let summary = eventLabels[row.event_type] || row.event_type.replace(/_/g, ' ').toLowerCase();
-      if (row.event_type === 'LOGIN_SUCCESS' && safeDetails.method === 'passkey') {
-        summary = 'Signed in with passkey';
-      } else if (row.event_type === 'LOGIN_SUCCESS' && safeDetails.method === 'password') {
+      if (row.event_type === 'LOGIN_SUCCESS' && safeDetails.method === 'password') {
         summary = 'Signed in with password';
-      } else if (row.event_type === 'PASSWORD_RESET_COMPLETED' && safeDetails.method === 'passkey') {
-        summary = 'Password reset via passkey';
       } else if (row.event_type === 'PASSWORD_RESET_COMPLETED' && safeDetails.method === 'recovery_code') {
         summary = 'Password reset via recovery code';
+      } else if (row.event_type === 'PASSWORD_RESET_COMPLETED' && safeDetails.method === 'device_reset_code') {
+        summary = 'Password reset via 10-minute device code';
       } else if (row.event_type === 'RECOVERY_CODES_REGENERATED' && safeDetails.isInitialGeneration === true) {
         summary = 'Initial 10 recovery codes generated';
       }
@@ -2173,6 +2191,338 @@ export const authService = {
         user.id,
         'Password Changed via Recovery Code',
         `A single-use recovery code was used to reset your password and all ${Number(revokedRes.changes || 0)} active session(s) were signed out. You have ${remainingCount} unused recovery code(s) left.`
+      );
+
+      return {
+        success: true,
+        message: 'Your password has been updated and all active sessions have been signed out. Please sign in with your new password.',
+      };
+    });
+  },
+
+  /**
+   * Method 2 (Signed-In Device Reset Code):
+   * Generates a one-time 10-minute reset code for the currently signed-in account.
+   * Requires re-entering password (or recent step-up reauth). Stores ONLY salted SHA-256 hash.
+   */
+  generateSignedInResetCode(
+    userId: string,
+    currentPassword: string,
+    ipAddress?: string,
+    userAgent?: string,
+    options?: { hasRecentReauth?: boolean }
+  ) {
+    const bucketKey = `devreset_gen:${userId}`;
+    if (!checkRateLimit(bucketKey, MAX_FAILED_ATTEMPTS, RATE_LIMIT_WINDOW_MS, ipAddress)) {
+      throw new AuthRateLimitError('Too many reset code attempts. Please wait 15 minutes.', 900);
+    }
+
+    const user = db.prepare('SELECT id, username, role, password_hash FROM users WHERE id = ?').get(userId) as
+      | { id: string; username: string | null; role: string; password_hash: string }
+      | undefined;
+    if (!user) {
+      throw new Error('Account not found.');
+    }
+
+    const suppliedPassword = typeof currentPassword === 'string' && currentPassword.length > 0;
+    if (suppliedPassword) {
+      if (currentPassword.length > 128 || !verifyPassword(currentPassword, user.password_hash)) {
+        recordRateLimitEvent(bucketKey, false, ipAddress);
+        recordSecurityEvent({
+          userId,
+          eventType: isPrivilegedRole(user.role) ? 'PRIVILEGED_REAUTH_FAILED' : 'REAUTH_FAILED',
+          severity: isPrivilegedRole(user.role) ? 'high' : 'warning',
+          identifier: user.username,
+          ipAddress,
+          userAgent,
+        });
+        throw new Error('Incorrect password. Re-enter your current password to create a 10-minute reset code.');
+      }
+    } else if (!options?.hasRecentReauth) {
+      const err: any = new Error('Please re-enter your password before generating a 10-minute reset code.');
+      err.status = 403;
+      err.code = 'REAUTH_REQUIRED';
+      throw err;
+    }
+
+    recordRateLimitEvent(bucketKey, true, ipAddress);
+    const plainCode = generateDeviceResetCode();
+    const normalized = normalizeRecoveryCode(plainCode);
+    const { salt, hash } = hashRecoveryCode(normalized);
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+
+    return runInTransaction(() => {
+      db.prepare(`
+        UPDATE password_resets
+        SET is_used = 1
+        WHERE user_id = ? AND is_used = 0
+      `).run(userId);
+
+      db.prepare(`
+        INSERT INTO password_resets (id, user_id, reset_code, reset_code_hash, expires_at, is_used, failed_attempts)
+        VALUES (?, ?, ?, ?, ?, 0, 0)
+      `).run(
+        `rst-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`,
+        userId,
+        `salted:${salt}`,
+        hash,
+        expiresAt
+      );
+
+      if (suppliedPassword) {
+        db.prepare('UPDATE users SET last_reauthenticated_at = CURRENT_TIMESTAMP WHERE id = ?').run(userId);
+      }
+
+      recordSecurityEvent({
+        userId,
+        eventType: 'DEVICE_RESET_CODE_CREATED',
+        severity: 'warning',
+        identifier: user.username,
+        ipAddress,
+        userAgent,
+      });
+
+      insertSecurityNotification(
+        userId,
+        '10-Minute Reset Code Created',
+        'A one-time password reset code (valid for 10 minutes) was created on one of your signed-in devices.'
+      );
+
+      return {
+        success: true,
+        resetCode: plainCode,
+        expiresAt,
+        expiresInSeconds: 600,
+      };
+    });
+  },
+
+  revokeSignedInResetCodes(userId: string, ipAddress?: string, userAgent?: string) {
+    const res = db.prepare(`
+      UPDATE password_resets
+      SET is_used = 1
+      WHERE user_id = ? AND is_used = 0
+    `).run(userId);
+
+    const revokedCount = Number(res.changes || 0);
+    if (revokedCount > 0) {
+      recordSecurityEvent({
+        userId,
+        eventType: 'DEVICE_RESET_CODE_REVOKED',
+        severity: 'info',
+        ipAddress,
+        userAgent,
+        details: { revokedCount },
+      });
+    }
+    return { success: true, revokedCount };
+  },
+
+  /**
+   * Redeems a one-time 10-minute device reset code generated while signed in on another device.
+   * Constant-time verification, strict brute-force & lockout limits, revokes all active sessions on success.
+   */
+  resetPasswordWithDeviceCode(input: {
+    username: string;
+    resetCode: string;
+    newPassword: string;
+    confirmPassword?: string;
+    ipAddress?: string;
+    userAgent?: string;
+  }) {
+    const rawUsername = String(input.username || '').trim();
+    const rawCode = String(input.resetCode || '').trim();
+    const newPassword = String(input.newPassword || '');
+    const confirmPassword = input.confirmPassword;
+    const ipAddress = input.ipAddress;
+
+    if (!rawUsername || !rawCode) {
+      throw new Error('Username and 10-minute reset code are both required.');
+    }
+
+    const normalizedHandle = (rawUsername.startsWith('@') ? rawUsername : `@${rawUsername}`).toLowerCase();
+    const ipBucket = `devrec_ip:${ipAddress || 'unknown'}`;
+    const pairBucket = `devrec:${normalizedHandle}`;
+
+    if (!checkRateLimit(ipBucket, MAX_RECOVERY_IP_ATTEMPTS_PER_15M, RATE_LIMIT_WINDOW_MS, ipAddress)) {
+      recordSecurityEvent({
+        eventType: 'RECOVERY_RATE_LIMITED',
+        severity: 'warning',
+        identifier: normalizedHandle,
+        ipAddress,
+        userAgent: input.userAgent,
+        details: { scope: 'ip', method: 'device_reset_code' },
+      });
+      throw new AuthRateLimitError('Too many reset attempts from this network. Please wait 15 minutes before trying again.', 900);
+    }
+
+    const user = db.prepare(`
+      SELECT u.id, u.username, u.role, u.status, pr.handle
+      FROM users u
+      LEFT JOIN user_profiles pr ON pr.user_id = u.id
+      WHERE LOWER(COALESCE(u.username, '')) = ?
+         OR LOWER(COALESCE(pr.handle, '')) = ?
+      LIMIT 1
+    `).get(normalizedHandle, normalizedHandle) as
+      | { id: string; username: string | null; role: string; status: string; handle: string | null }
+      | undefined;
+
+    const targetIsPrivileged = Boolean(user && isPrivilegedRole(user.role));
+    const pairLimit = targetIsPrivileged
+      ? PRIVILEGED_AUTH_LIMITS.maxRecoveryAttemptsPer15m
+      : MAX_RECOVERY_ATTEMPTS_PER_15M;
+
+    if (!checkRateLimit(pairBucket, pairLimit, RATE_LIMIT_WINDOW_MS, ipAddress)) {
+      recordSecurityEvent({
+        userId: user?.id,
+        eventType: targetIsPrivileged ? 'PRIVILEGED_RECOVERY_FAILED' : 'RECOVERY_RATE_LIMITED',
+        severity: targetIsPrivileged ? 'high' : 'warning',
+        identifier: normalizedHandle,
+        ipAddress,
+        userAgent: input.userAgent,
+        details: { scope: 'account_pair', method: 'device_reset_code', role: user?.role || 'unknown' },
+      });
+      throw new AuthRateLimitError('Too many failed reset attempts. Please wait 15 minutes before trying again.', 900);
+    }
+
+    if (confirmPassword !== undefined && newPassword !== confirmPassword) {
+      throw new Error('New password and confirmation password do not match.');
+    }
+
+    const pwdCheck = validateStrongPassword(newPassword, [normalizedHandle]);
+    if (!pwdCheck.valid) {
+      throw new Error(pwdCheck.error || 'New password does not meet security requirements.');
+    }
+
+    const normalizedCode = normalizeRecoveryCode(rawCode);
+
+    if (!user || !normalizedCode || normalizedCode.length < 8) {
+      equalizeRecoveryTiming(normalizedCode);
+      equalizePasswordTiming(newPassword);
+      recordRateLimitEvent(ipBucket, false, ipAddress);
+      recordRateLimitEvent(pairBucket, false, ipAddress);
+      recordSecurityEvent({
+        userId: user?.id,
+        eventType: targetIsPrivileged ? 'PRIVILEGED_RECOVERY_FAILED' : 'DEVICE_RESET_CODE_FAILED',
+        severity: targetIsPrivileged ? 'high' : 'warning',
+        identifier: normalizedHandle,
+        ipAddress,
+        userAgent: input.userAgent,
+      });
+      throw new Error(GENERIC_DEVICE_RESET_ERROR);
+    }
+
+    const activeRows = db.prepare(`
+      SELECT id, reset_code, reset_code_hash, failed_attempts
+      FROM password_resets
+      WHERE user_id = ?
+        AND is_used = 0
+        AND failed_attempts < 5
+        AND datetime(expires_at) > datetime('now')
+      ORDER BY created_at DESC
+    `).all(user.id) as Array<{
+      id: string;
+      reset_code: string;
+      reset_code_hash: string | null;
+      failed_attempts: number;
+    }>;
+
+    let matchedRowId: string | null = null;
+    for (const row of activeRows) {
+      const salt = String(row.reset_code || '').startsWith('salted:')
+        ? String(row.reset_code).slice(7)
+        : '';
+      const ok = Boolean(salt && row.reset_code_hash && verifyRecoveryCodeHash(normalizedCode, salt, row.reset_code_hash));
+      if (ok && !matchedRowId) {
+        matchedRowId = row.id;
+      }
+    }
+
+    if (!matchedRowId) {
+      verifyRecoveryCodeHash(normalizedCode, DUMMY_RECOVERY_SALT, DUMMY_RECOVERY_HASH);
+      equalizePasswordTiming(newPassword);
+      if (activeRows.length > 0) {
+        db.prepare(`
+          UPDATE password_resets
+          SET failed_attempts = failed_attempts + 1,
+              is_used = CASE WHEN failed_attempts + 1 >= 5 THEN 1 ELSE is_used END
+          WHERE user_id = ? AND is_used = 0
+        `).run(user.id);
+      }
+      recordRateLimitEvent(ipBucket, false, ipAddress);
+      recordRateLimitEvent(pairBucket, false, ipAddress);
+      recordSecurityEvent({
+        userId: user.id,
+        eventType: targetIsPrivileged ? 'PRIVILEGED_RECOVERY_FAILED' : 'DEVICE_RESET_CODE_FAILED',
+        severity: targetIsPrivileged ? 'high' : 'warning',
+        identifier: user.username || normalizedHandle,
+        ipAddress,
+        userAgent: input.userAgent,
+        details: { role: user.role },
+      });
+      throw new Error(GENERIC_DEVICE_RESET_ERROR);
+    }
+
+    if (user.status === 'suspended') {
+      throw new Error('This account has been suspended by moderation.');
+    }
+
+    return runInTransaction(() => {
+      const consumeRes = db.prepare(`
+        UPDATE password_resets
+        SET is_used = 1
+        WHERE id = ? AND user_id = ? AND is_used = 0 AND failed_attempts < 5 AND datetime(expires_at) > datetime('now')
+      `).run(matchedRowId, user.id);
+
+      if (Number(consumeRes.changes || 0) !== 1) {
+        throw new Error(GENERIC_DEVICE_RESET_ERROR);
+      }
+
+      db.prepare('UPDATE password_resets SET is_used = 1 WHERE user_id = ? AND is_used = 0').run(user.id);
+
+      const passwordHash = hashPassword(newPassword);
+      db.prepare(`
+        UPDATE users
+        SET password_hash = ?,
+            last_reauthenticated_at = CURRENT_TIMESTAMP,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?
+      `).run(passwordHash, user.id);
+
+      const revokedRes = db.prepare(`
+        UPDATE sessions
+        SET revoked_at = CURRENT_TIMESTAMP,
+            revoked_reason = 'password_reset_device_code'
+        WHERE user_id = ? AND revoked_at IS NULL
+      `).run(user.id);
+
+      db.prepare('DELETE FROM account_lockouts WHERE user_id = ?').run(user.id);
+
+      recordRateLimitEvent(ipBucket, true, ipAddress);
+      recordRateLimitEvent(pairBucket, true, ipAddress);
+
+      recordSecurityEvent({
+        userId: user.id,
+        eventType: 'DEVICE_RESET_CODE_USED',
+        severity: 'warning',
+        identifier: user.username || normalizedHandle,
+        ipAddress,
+        userAgent: input.userAgent,
+      });
+      recordSecurityEvent({
+        userId: user.id,
+        eventType: 'PASSWORD_RESET_COMPLETED',
+        severity: 'warning',
+        identifier: user.username || normalizedHandle,
+        ipAddress,
+        userAgent: input.userAgent,
+        details: { method: 'device_reset_code', revokedSessions: Number(revokedRes.changes || 0) },
+      });
+
+      insertSecurityNotification(
+        user.id,
+        'Password Changed via Device Reset Code',
+        `A one-time 10-minute reset code was used to change your password and sign out all ${Number(revokedRes.changes || 0)} active session(s).`
       );
 
       return {

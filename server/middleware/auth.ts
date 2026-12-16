@@ -271,7 +271,7 @@ export function hasRecentReauth(user: AuthenticatedUser | undefined, maxAgeMinut
 }
 
 /**
- * Enforces recent step-up re-authentication (password or passkey within REAUTH_WINDOW_MINUTES)
+ * Enforces recent step-up re-authentication (re-enter password within REAUTH_WINDOW_MINUTES)
  * for sensitive administrative or destructive account operations.
  */
 export function requireRecentReauth(req: Request, res: Response, next: NextFunction) {
@@ -320,7 +320,7 @@ export function requireRecentReauth(req: Request, res: Response, next: NextFunct
   }
 
   res.status(403).json({
-    error: 'Please re-authenticate with your password or passkey before performing this sensitive action.',
+    error: 'Please re-enter your password before performing this sensitive action.',
     code: 'REAUTH_REQUIRED',
   });
 }

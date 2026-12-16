@@ -16,7 +16,6 @@ import {
   hashSessionToken,
   SESSION_POLICY,
   PRIVILEGED_SESSION_POLICY,
-  REQUIRE_ADMIN_PASSKEY,
   recordSecurityEvent,
 } from '../utils/security.js';
 
@@ -1267,15 +1266,8 @@ export const adminControlService = {
     const activeSessionsList = this.listActiveSessionsForAdmin(35);
     const securityEvents = this.listSecurityEvents(25);
 
-    const adminPasskeysCount = (
-      db.prepare('SELECT COUNT(*) as c FROM webauthn_credentials WHERE user_id = ?').get(adminId) as any
-    )?.c || 0;
-
     return {
       mfaEnabled: Boolean(adminRow?.mfa_enabled),
-      adminPasskeysCount: Number(adminPasskeysCount),
-      passkeyRecommended: true,
-      passkeyRequired: REQUIRE_ADMIN_PASSKEY,
       failedLoginAttempts24h: failedAttempts24h,
       activeSessionsCount: activeSessions,
       usersWithMultipleDevices,

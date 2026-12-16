@@ -49,8 +49,8 @@ function hashPassword(password) {
 }
 
 function validateStrongPassword(password, disallowedTerms = []) {
-  if (!password || typeof password !== 'string' || password.length < 8) {
-    return { valid: false, error: 'Password must be at least 8 characters long.' };
+  if (!password || typeof password !== 'string' || password.length < 10) {
+    return { valid: false, error: 'Password must be at least 10 characters long.' };
   }
   if (password.length > 128) {
     return { valid: false, error: 'Password must not exceed 128 characters.' };
