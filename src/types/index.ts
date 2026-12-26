@@ -232,6 +232,7 @@ export interface Message {
   id: string;
   clientId?: string;
   senderId?: string;
+  senderHandle?: string;
   senderName: string;
   senderAvatarInitials?: string;
   senderAvatarBg?: string;
@@ -370,7 +371,6 @@ export interface AuthUser {
   id: string;
   matric_number: string;
   email?: string | null;
-  phone_number?: string;
   username: string;
   role: string;
   status: string;
@@ -588,7 +588,6 @@ export interface AdminUserRecord {
   id: string;
   matricNumber: string;
   email?: string | null;
-  phoneNumber?: string | null;
   role: 'admin' | 'moderator' | 'staff' | 'student';
   status: 'active' | 'suspended';
   isVerified: boolean;

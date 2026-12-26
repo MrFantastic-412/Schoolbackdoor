@@ -13,7 +13,6 @@ import {
   ShieldCheck,
   Sun,
   User,
-  UserPlus,
   Users,
 } from 'lucide-react';
 import { NavigationTab, PlatformConfig, PresenceSummary, StudentProfile } from '../../types';
@@ -32,7 +31,6 @@ interface DesktopSidebarProps {
   unreadNoticesCount: number;
   onlinePresence?: PresenceSummary | null;
   platformConfig?: PlatformConfig | null;
-  onOpenAuth?: (mode?: 'login' | 'register') => void;
   onLogout?: () => void;
 }
 
@@ -45,7 +43,6 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = memo(({
   unreadNoticesCount,
   onlinePresence,
   platformConfig,
-  onOpenAuth,
   onLogout,
 }) => {
   const { preference, cycleTheme } = useTheme();
@@ -225,20 +222,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = memo(({
           </div>
         </button>
 
-        <div className="flex items-center justify-between px-1 text-[11px] text-[#A89F95]">
-          {onOpenAuth && (
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('tap');
-                onOpenAuth(isAuthenticated ? 'login' : 'register');
-              }}
-              className="hover:text-[#D98BA5] transition-colors flex items-center gap-1 py-1 cursor-pointer"
-            >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>{isAuthenticated ? 'Switch Account' : 'Sign In'}</span>
-            </button>
-          )}
+        <div className="flex items-center justify-end px-1 text-[11px] text-[#A89F95]">
           {isAuthenticated && onLogout && (
             <button
               type="button"

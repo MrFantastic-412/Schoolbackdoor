@@ -10,7 +10,6 @@ CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   matric_number TEXT UNIQUE NOT NULL,
   email TEXT,
-  phone_number TEXT,
   username TEXT,
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'student' CHECK(role IN ('student', 'staff', 'admin', 'moderator')),
@@ -556,25 +555,7 @@ CREATE TABLE IF NOT EXISTS login_attempts (
 CREATE INDEX IF NOT EXISTS idx_login_attempts_lookup ON login_attempts(identifier, attempted_at);
 CREATE INDEX IF NOT EXISTS idx_login_attempts_ip_lookup ON login_attempts(ip_address, attempted_at);
 
--- 19b. Email Verification Tokens (SHA-256 hashed, single-use, expiring)
-CREATE TABLE IF NOT EXISTS email_verifications (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL,
-  email TEXT NOT NULL,
-  code_hash TEXT NOT NULL,
-  token_hash TEXT UNIQUE NOT NULL,
-  expires_at DATETIME NOT NULL,
-  used_at DATETIME,
-  failed_attempts INTEGER NOT NULL DEFAULT 0,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_email_verif_user ON email_verifications(user_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_email_verif_token ON email_verifications(token_hash);
-CREATE INDEX IF NOT EXISTS idx_email_verif_code ON email_verifications(user_id, code_hash);
-
--- 19c. Registration Idempotency Keys (Double-submit & duplicate protection)
+-- 19b. Registration Idempotency Keys (Double-submit & duplicate protection)
 CREATE TABLE IF NOT EXISTS registration_idempotency (
   idempotency_key TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,

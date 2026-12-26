@@ -1,5 +1,5 @@
 import React, { memo } from 'react';
-import { Monitor, Moon, Settings, ShieldAlert, ShieldCheck, Sun, User, Users } from 'lucide-react';
+import { Monitor, Moon, Settings, ShieldAlert, ShieldCheck, Sun, Users } from 'lucide-react';
 import { NavigationTab, StudentProfile } from '../../types';
 import { SchoolbackdoorLogo } from '../glass/SchoolbackdoorLogo';
 import { useTheme } from '../../utils/useTheme';
@@ -10,7 +10,6 @@ interface MobileTopBarProps {
   onSelectTab?: (tab: NavigationTab) => void;
   onOpenSettings: () => void;
   profile?: StudentProfile;
-  onOpenAuth?: (mode?: 'login' | 'register') => void;
 }
 
 export const MobileTopBar: React.FC<MobileTopBarProps> = memo(({
@@ -18,7 +17,6 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = memo(({
   onSelectTab,
   onOpenSettings,
   profile,
-  onOpenAuth,
 }) => {
   const isAdmin = profile?.role === 'admin';
   const isModerator = profile?.role === 'moderator';
@@ -139,21 +137,6 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = memo(({
             }`}
           >
             <ShieldCheck className="w-[18px] h-[18px]" />
-          </button>
-        )}
-
-        {onOpenAuth && !profile?.userId && (
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('tap');
-              onOpenAuth('register');
-            }}
-            className="h-10 flex items-center gap-1 px-2.5 sm:px-3 rounded-xl bg-[#171613] dark:bg-[#F5EFE3] text-[#F5EFE3] dark:text-[#171613] text-[11px] font-semibold whitespace-nowrap cursor-pointer"
-            title="Sign in or create free account"
-          >
-            <User className="w-3 h-3 text-[#D98BA5]" />
-            <span>Sign In</span>
           </button>
         )}
 

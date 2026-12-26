@@ -1,4 +1,4 @@
-import { db } from '../db/database.js';
+import { db, runInTransaction } from '../db/database.js';
 import { cache } from '../utils/cache.js';
 import { presenceService } from './presenceService.js';
 import { fileService, PROTECTION_MODE_MAX_UPLOAD_BYTES } from './fileService.js';
@@ -32,6 +32,8 @@ export interface UserProfileRow {
 
 export interface StudentProfileResult {
   id: string;
+  profileId?: string;
+  profileUrl?: string;
   userId: string;
   name: string;
   handle: string;
@@ -75,20 +77,54 @@ export interface StudentProfileResult {
 export const userService = {
   getUserById(id: string) {
     return db.prepare(`
-      SELECT id, matric_number, email, phone_number, username, role, status, is_verified, created_at
+      SELECT id, matric_number, email, username, role, status, is_verified, created_at
       FROM users
       WHERE id = ?
     `).get(id) as {
       id: string;
       matric_number: string;
       email: string;
-      phone_number: string | null;
       username: string | null;
       role: string;
       status: string;
       is_verified: number;
       created_at: string;
     } | undefined;
+  },
+
+  /**
+   * Resolves a public profile reference to the internal user id.
+   * Accepts a profile id (p-...), a @handle or plain handle, and keeps legacy internal ids working.
+   * Display names and profile URLs never grant access by themselves.
+   */
+  resolveUserId(identifier: string): string | null {
+    const raw = String(identifier || '').trim();
+    if (!raw || raw.length > 90) return null;
+
+    if (raw.startsWith('p-')) {
+      const row = db.prepare('SELECT user_id FROM user_profiles WHERE id = ? LIMIT 1').get(raw) as { user_id: string } | undefined;
+      if (row?.user_id) return row.user_id;
+    }
+
+    const handle = raw.replace(/^@+/, '').toLowerCase();
+    if (handle) {
+      const row = db
+        .prepare(
+          `SELECT user_id FROM (
+             SELECT up.user_id AS user_id FROM user_profiles up
+             WHERE LOWER(REPLACE(COALESCE(up.handle, ''), '@', '')) = ?
+             UNION ALL
+             SELECT u.id AS user_id FROM users u
+             WHERE LOWER(COALESCE(u.handle, '')) = ?
+           ) LIMIT 1`
+        )
+        .get(handle, handle) as { user_id: string } | undefined;
+      if (row?.user_id) return row.user_id;
+    }
+
+    // Backward compatibility for stored URLs that still contain the internal id.
+    const legacy = db.prepare('SELECT id FROM users WHERE id = ? LIMIT 1').get(raw) as { id: string } | undefined;
+    return legacy?.id || null;
   },
 
   getProfileByUserId(userId: string, viewerId?: string, viewerRole?: string): StudentProfileResult | null {
@@ -167,6 +203,8 @@ export const userService = {
     if (isPrivate && !isOwner && !isElevated) {
       return {
         id: profile.id,
+        profileId: profile.id,
+        profileUrl: `/?user=${encodeURIComponent(profile.handle)}`,
         userId: profile.user_id,
         name: profile.name,
         handle: profile.handle,
@@ -200,6 +238,8 @@ export const userService = {
 
     return {
       id: profile.id,
+      profileId: profile.id,
+      profileUrl: `/?user=${encodeURIComponent(profile.handle)}`,
       userId: profile.user_id,
       name: profile.name,
       handle: profile.handle,
@@ -291,15 +331,22 @@ export const userService = {
       );
 
       const followerProfile = db
-        .prepare('SELECT name, handle FROM user_profiles WHERE user_id = ?')
-        .get(followerId) as { name?: string; handle?: string } | undefined;
+        .prepare('SELECT id, name, handle FROM user_profiles WHERE user_id = ?')
+        .get(followerId) as { id?: string; name?: string; handle?: string } | undefined;
+      const followerHandle = String(followerProfile?.handle || '').startsWith('@')
+        ? followerProfile?.handle || ''
+        : `@${followerProfile?.handle || ''}`;
+      const followerLink = followerProfile?.handle
+        ? `/profile?user=${encodeURIComponent(followerHandle)}`
+        : '/home';
       db.prepare(`
         INSERT INTO notifications (id, user_id, type, title, body, link)
-        VALUES (?, ?, 'system', 'New connection', ?, '/home')
+        VALUES (?, ?, 'system', 'New connection', ?, ?)
       `).run(
         `n-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         targetUserId,
-        `${followerProfile?.name || 'Someone'} (${followerProfile?.handle || ''}) connected with you.`
+        `${followerProfile?.name || 'Someone'} (${followerHandle}) connected with you.`,
+        followerLink
       );
     }
 
@@ -318,6 +365,7 @@ export const userService = {
 
   updateProfile(userId: string, updates: Partial<{
     name: string;
+    handle: string;
     bio: string;
     avatar_url: string | null;
     avatarUrl: string | null;
@@ -374,8 +422,51 @@ export const userService = {
       throw new Error('Permission denied: Account status cannot be modified.');
     }
 
-    const name = (typeof updates.name === 'string' ? updates.name.trim().slice(0, 80) : '') || existing.name;
+    const trimmedName = typeof updates.name === 'string' ? updates.name.trim() : '';
+    const nameProvided = trimmedName.length > 0;
+    const name = (nameProvided ? trimmedName.slice(0, 80) : '') || existing.name;
     const bio = updates.bio !== undefined ? String(updates.bio || '').trim().slice(0, 500) : existing.bio;
+
+    // Handle updates: keep users.handle, user_profiles.handle and handle_registry in sync.
+    let chosenHandle: string | null = null;
+    if (typeof updates.handle === 'string' && updates.handle.trim()) {
+      const cleanHandle = updates.handle.trim().replace(/^@+/, '');
+      if (!/^[a-zA-Z0-9_]{2,24}$/.test(cleanHandle)) {
+        throw new Error('Handle must be 2 to 24 letters, numbers, or underscores.');
+      }
+      const lowerHandle = cleanHandle.toLowerCase();
+      const reservedHandles = [
+        'admin',
+        'thebackdoor',
+        'schoolbackdoor',
+        'system',
+        'root',
+        'backdoor',
+        'moderator',
+        'futa',
+        'official',
+        'anonymous',
+      ];
+      if (reservedHandles.includes(lowerHandle)) {
+        throw new Error('That handle is reserved. Choose another one.');
+      }
+      const currentHandle = String(existing.handle || '').replace(/^@+/, '').toLowerCase();
+      if (lowerHandle !== currentHandle) {
+        const clash = db
+          .prepare(
+            `SELECT 1 AS clash FROM handle_registry WHERE handle_lower = ? AND user_id != ?
+             UNION ALL SELECT 1 FROM users WHERE LOWER(REPLACE(COALESCE(handle, ''), '@', '')) = ? AND id != ?
+             UNION ALL SELECT 1 FROM users WHERE LOWER(REPLACE(COALESCE(username, ''), '@', '')) = ? AND id != ?
+             UNION ALL SELECT 1 FROM user_profiles WHERE LOWER(REPLACE(COALESCE(handle, ''), '@', '')) = ? AND user_id != ?
+             LIMIT 1`
+          )
+          .get(lowerHandle, userId, lowerHandle, userId, lowerHandle, userId, lowerHandle, userId);
+        if (clash) {
+          throw new Error('That handle is already taken. Choose another one.');
+        }
+        chosenHandle = cleanHandle;
+      }
+    }
 
     const prevAvatarFiles = [
       ...fileService.extractUploadFilenames(existing.avatarUrl),
@@ -419,7 +510,19 @@ export const userService = {
     const rawInitials = typeof (updates.avatar_initials ?? (updates as any).avatarInitials) === 'string'
       ? String(updates.avatar_initials ?? (updates as any).avatarInitials).trim().slice(0, 4).toUpperCase()
       : '';
-    const avatarInitials = rawInitials && /^[A-Z0-9]{1,4}$/.test(rawInitials) ? rawInitials : existing.avatarInitials;
+    const derivedInitials = name
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0])
+      .join('')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 4);
+    const avatarInitials =
+      rawInitials && /^[A-Z0-9]{1,4}$/.test(rawInitials)
+        ? rawInitials
+        : (nameProvided ? derivedInitials : '') || existing.avatarInitials;
     const department =
       (typeof updates.department === 'string' ? updates.department.trim().slice(0, 80) : '') || existing.department;
     const level = (typeof updates.level === 'string' ? updates.level.trim().slice(0, 24) : '') || existing.level;
@@ -543,6 +646,18 @@ export const userService = {
       userId
     );
 
+    if (chosenHandle) {
+      runInTransaction(() => {
+        db.prepare('UPDATE users SET handle = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(chosenHandle, userId);
+        db.prepare('UPDATE user_profiles SET handle = ? WHERE user_id = ?').run(`@${chosenHandle}`, userId);
+        db.prepare("DELETE FROM handle_registry WHERE user_id = ? AND source IN ('assigned', 'chosen')").run(userId);
+        db.prepare("INSERT OR IGNORE INTO handle_registry (handle_lower, user_id, source) VALUES (?, ?, 'chosen')").run(
+          chosenHandle.toLowerCase(),
+          userId
+        );
+      });
+    }
+
     const avatarChanged = avatarUrl !== (existing.avatarUrl || null) || avatarThumbUrl !== (existing.avatarThumbUrl || null);
     if (avatarChanged && prevAvatarFiles.length > 0) {
       fileService.unlinkIfUnreferenced(prevAvatarFiles);
@@ -553,6 +668,8 @@ export const userService = {
         ...fileService.extractUploadFilenames(avatarUrl),
         ...fileService.extractUploadFilenames(avatarThumbUrl),
       ]);
+    }
+    if (avatarChanged || chosenHandle) {
       cache.invalidatePrefix('posts:');
       cache.invalidatePrefix('communities:');
       cache.invalidatePrefix('admin:dashboard');
@@ -625,6 +742,8 @@ export const userService = {
 
     return rows.map((r) => ({
       id: r.id,
+      profileId: r.id,
+      profileUrl: `/?user=${encodeURIComponent(r.handle)}`,
       userId: r.user_id,
       user_id: r.user_id,
       name: r.name,

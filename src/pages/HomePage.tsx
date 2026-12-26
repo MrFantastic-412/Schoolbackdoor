@@ -372,7 +372,7 @@ const PostCard: React.FC<PostCardProps> = memo(
           <button
             type="button"
             disabled={!canClickAuthor}
-            onClick={() => canClickAuthor && post.authorId && onViewUserProfile?.(post.authorId)}
+            onClick={() => canClickAuthor && post.authorId && onViewUserProfile?.(post.authorHandle || post.authorId)}
             className={`flex items-center gap-3 min-w-0 text-left ${
               canClickAuthor ? 'cursor-pointer group' : 'cursor-default'
             }`}
@@ -693,7 +693,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                             type="button"
                             disabled={!comment.authorId || !onViewUserProfile}
                             onClick={() =>
-                              comment.authorId && onViewUserProfile?.(comment.authorId)
+                              comment.authorId && onViewUserProfile?.(comment.authorHandle || comment.authorId)
                             }
                             className={`flex items-center gap-2 font-semibold text-[#171613] dark:text-[#F5EFE3] text-left min-w-0 break-words ${
                               comment.authorId && onViewUserProfile
@@ -869,7 +869,7 @@ const PostCard: React.FC<PostCardProps> = memo(
                                     type="button"
                                     disabled={!reply.authorId || !onViewUserProfile}
                                     onClick={() =>
-                                      reply.authorId && onViewUserProfile?.(reply.authorId)
+                                      reply.authorId && onViewUserProfile?.(reply.authorHandle || reply.authorId)
                                     }
                                     className={`flex items-center gap-1.5 font-semibold text-[#171613] dark:text-[#F5EFE3] text-left min-w-0 break-words ${
                                       reply.authorId && onViewUserProfile
@@ -1855,7 +1855,7 @@ export const HomePage: React.FC<HomePageProps> = memo(({
                     <div key={u.userId} className="py-2 flex items-center justify-between gap-2">
                       <button
                         type="button"
-                        onClick={() => onViewUserProfile?.(u.userId)}
+                        onClick={() => onViewUserProfile?.(u.handle || u.userId)}
                         className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
                       >
                         <UserAvatar
@@ -2370,7 +2370,7 @@ export const HomePage: React.FC<HomePageProps> = memo(({
                   <div key={u.userId} className="py-2 first:pt-0 last:pb-0 flex items-center justify-between gap-2">
                     <button
                       type="button"
-                      onClick={() => onViewUserProfile?.(u.userId)}
+                      onClick={() => onViewUserProfile?.(u.handle || u.userId)}
                       className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer group"
                     >
                       <UserAvatar

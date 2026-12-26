@@ -38,6 +38,35 @@ const ESCALATION_LOOKBACK_MS = 24 * 60 * 60 * 1000; // 24 hours escalation count
 const MAX_FAILED_ATTEMPTS = 5;
 const MAX_IP_FAILED_ATTEMPTS = 15;
 const MAX_REGISTER_ATTEMPTS_PER_HOUR = 10;
+
+/**
+ * Ends device-bound identity sessions for a user by revoking all active refresh
+ * families and their refresh tokens. Used when a password changes or resets.
+ */
+export function revokeIdentitySessionsForUser(userId: string, reason: string, exceptFamilyId?: string): number {
+  const families = exceptFamilyId
+    ? (db
+        .prepare('SELECT id FROM refresh_families WHERE user_id = ? AND revoked_at IS NULL AND id != ?')
+        .all(userId, exceptFamilyId) as Array<{ id: string }>)
+    : (db
+        .prepare('SELECT id FROM refresh_families WHERE user_id = ? AND revoked_at IS NULL')
+        .all(userId) as Array<{ id: string }>);
+  let count = 0;
+  for (const fam of families) {
+    const result = db
+      .prepare(`
+        UPDATE refresh_families
+        SET revoked_at = CURRENT_TIMESTAMP, revoked_reason = ?
+        WHERE id = ? AND revoked_at IS NULL
+      `)
+      .run(reason, fam.id);
+    count += Number(result.changes || 0);
+    db.prepare('UPDATE refresh_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE family_id = ? AND revoked_at IS NULL').run(
+      fam.id
+    );
+  }
+  return count;
+}
 const MAX_CHALLENGE_ISSUES_PER_HOUR = 30;
 const MAX_RECOVERY_ATTEMPTS_PER_15M = 5;
 const MAX_RECOVERY_IP_ATTEMPTS_PER_15M = 10;
@@ -145,46 +174,6 @@ export const authService = {
     }
 
     return { valid: true, normalized: username };
-  },
-
-  /**
-   * Rate-limited live @username availability check for signup.
-   * Returns only format validity + availability boolean; never leaks user IDs or PII.
-   */
-  checkUsernameAvailability(
-    rawUsername: string,
-    ipAddress?: string
-  ): { valid: boolean; available: boolean; normalized: string; reason?: string } {
-    const bucketKey = `chkuser:${ipAddress || 'unknown'}`;
-    if (!checkRateLimit(bucketKey, 45, RATE_LIMIT_WINDOW_MS, ipAddress)) {
-      throw new AuthRateLimitError('Too many username checks. Please wait a moment and try again.', 300);
-    }
-    recordRateLimitEvent(bucketKey, false, ipAddress);
-
-    const validation = this.validateUsername(rawUsername);
-    if (!validation.valid) {
-      return {
-        valid: false,
-        available: false,
-        normalized: validation.normalized,
-        reason: validation.error || 'Invalid username format.',
-      };
-    }
-
-    const existingUser = db
-      .prepare('SELECT 1 FROM users WHERE LOWER(COALESCE(username, \'\')) = LOWER(?) LIMIT 1')
-      .get(validation.normalized);
-    const existingProfile = db
-      .prepare('SELECT 1 FROM user_profiles WHERE LOWER(COALESCE(handle, \'\')) = LOWER(?) LIMIT 1')
-      .get(validation.normalized);
-
-    const taken = Boolean(existingUser || existingProfile);
-    return {
-      valid: true,
-      available: !taken,
-      normalized: validation.normalized,
-      ...(taken ? { reason: 'This @username is already taken.' } : {}),
-    };
   },
 
   /**
@@ -774,11 +763,11 @@ export const authService = {
 
         db.prepare(`
           INSERT INTO users (
-            id, matric_number, email, phone_number, username, password_hash,
-            role, status, is_verified, verification_code,
+            id, matric_number, email, username, password_hash,
+            role, status, is_verified,
             accepted_terms_at, accepted_terms_version, last_reauthenticated_at,
             recovery_codes_generated_at, recovery_codes_remaining
-          ) VALUES (?, ?, NULL, NULL, ?, ?, 'student', 'active', 0, NULL, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?)
+          ) VALUES (?, ?, NULL, ?, ?, 'student', 'active', 0, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?)
         `).run(
           userId,
           matricNumber,
@@ -946,7 +935,14 @@ export const authService = {
    * Authenticate user strictly by @username + password (Argon2id with transparent scrypt->Argon2id upgrade).
    * Constant-timing dummy KDF on unknown username and generic errors prevent enumeration.
    */
-  login(identifier: string, password: string, ipAddress?: string, userAgent?: string, mfaCode?: string) {
+  login(
+    identifier: string,
+    password: string,
+    ipAddress?: string,
+    userAgent?: string,
+    mfaCode?: string,
+    options?: { staffOnly?: boolean }
+  ) {
     if (!identifier || !password) {
       throw new Error('Please provide your @username and password.');
     }
@@ -1060,6 +1056,23 @@ export const authService = {
       throw err;
     }
 
+    if (options?.staffOnly && !isPrivilegedRole(userRow.role)) {
+      this.recordLoginAttempt(trimmedId, false, ipAddress, userRow.id);
+      recordSecurityEvent({
+        userId: userRow.id,
+        eventType: 'LOGIN_FAILED',
+        severity: 'warning',
+        identifier: userRow.username || trimmedId,
+        ipAddress,
+        userAgent,
+        details: { reason: 'staff_sign_in_member_account' },
+      });
+      const err: any = new Error('This sign-in is only for Admin and Moderator accounts.');
+      err.status = 403;
+      err.code = 'STAFF_ONLY';
+      throw err;
+    }
+
     if (userRow.status === 'suspended') {
       throw new Error('This account has been suspended by moderation.');
     }
@@ -1114,7 +1127,13 @@ export const authService = {
     this.recordLoginAttempt(trimmedId, true, ipAddress, userRow.id);
     db.prepare('UPDATE users SET last_reauthenticated_at = CURRENT_TIMESTAMP WHERE id = ?').run(userRow.id);
 
-    const session = this.createSession(userIdRow(userRow), ipAddress, userAgent, 'password');
+    const session = this.createSession(
+      userIdRow(userRow),
+      ipAddress,
+      userAgent,
+      'password',
+      options?.staffOnly ? 'staff' : undefined
+    );
 
     recordSecurityEvent({
       userId: userRow.id,
@@ -1156,7 +1175,8 @@ export const authService = {
     userId: string,
     ipAddress?: string,
     userAgent?: string,
-    authMethod: 'password' | 'recovery_code' | 'device_reset_code' = 'password'
+    authMethod: 'password' | 'recovery_code' | 'device_reset_code' | 'passkey' = 'password',
+    sessionScope?: 'staff'
   ) {
     const userRoleRow = db.prepare('SELECT role, username FROM users WHERE id = ?').get(userId) as
       | { role?: string; username?: string | null }
@@ -1237,8 +1257,8 @@ export const authService = {
       INSERT INTO sessions (
         token, id, user_id, ip_address, user_agent, device_name, device_type,
         last_active_at, refresh_token_hash, refresh_expires_at, max_expires_at,
-        expires_at, is_suspicious, auth_method
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?, ?, ?, ?)
+        expires_at, is_suspicious, auth_method, session_scope
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       tokenHash,
       sessionId,
@@ -1252,7 +1272,8 @@ export const authService = {
       maxExpiresAt,
       expiresAt,
       isSuspicious,
-      authMethod
+      authMethod,
+      sessionScope || null
     );
 
     if (hasPriorSessions && (!seenExactDevice || isSuspicious)) {
@@ -1348,6 +1369,16 @@ export const authService = {
       throw reuseErr;
     }
 
+    if (row.session_scope !== 'staff' || !isPrivilegedRole(row.role)) {
+      db.prepare(`
+        UPDATE sessions
+        SET revoked_at = CURRENT_TIMESTAMP,
+            revoked_reason = 'ordinary_password_login_retired'
+        WHERE token = ?
+      `).run(row.token);
+      throw new Error('Password sign-in for member accounts has been retired. Use the member app.');
+    }
+
     if (row.status === 'suspended') {
       throw new Error('This account has been suspended by moderation.');
     }
@@ -1422,8 +1453,8 @@ export const authService = {
         INSERT INTO sessions (
           token, id, user_id, ip_address, user_agent, device_name, device_type,
           last_active_at, refresh_token_hash, refresh_expires_at, max_expires_at,
-          expires_at, is_suspicious, auth_method, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?, ?, ?, ?, ?)
+          expires_at, is_suspicious, auth_method, session_scope, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         newAccessHash,
         stableSessionId,
@@ -1438,6 +1469,7 @@ export const authService = {
         newAccessExpiresAt,
         row.is_suspicious ? 1 : 0,
         row.auth_method || 'password',
+        row.session_scope,
         row.created_at
       );
     });
@@ -1466,6 +1498,7 @@ export const authService = {
 
     const row = db.prepare(`
       SELECT s.token, s.expires_at, s.max_expires_at, s.revoked_at, s.last_active_at, s.created_at,
+             s.session_scope,
              u.id, u.matric_number, u.username, u.role, u.status, u.accepted_terms_version, u.last_reauthenticated_at
       FROM sessions s
       JOIN users u ON u.id = s.user_id
@@ -1473,7 +1506,7 @@ export const authService = {
         AND s.revoked_at IS NULL
     `).get(tokenHash) as any;
 
-    if (!row) return null;
+    if (!row || row.session_scope !== 'staff' || !isPrivilegedRole(row.role)) return null;
 
     const nowMs = Date.now();
     const accessExpMs = parseTimestampMs(row.expires_at);
@@ -1630,7 +1663,8 @@ export const authService = {
       WHERE user_id = ? AND revoked_at IS NULL
     `).run(userId);
 
-    const revokedCount = Number(res.changes || 0);
+    const identityRevoked = revokeIdentitySessionsForUser(userId, 'user_revoked_everywhere');
+    const revokedCount = Number(res.changes || 0) + identityRevoked;
     recordSecurityEvent({
       userId,
       eventType: 'USER_REVOKED_ALL_SESSIONS',
@@ -1673,7 +1707,14 @@ export const authService = {
     return { success: true, reauthenticatedAt: new Date().toISOString() };
   },
 
-  changePassword(userId: string, currentPassword: string, newPassword: string, currentTokenHash?: string, ipAddress?: string) {
+  changePassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+    currentTokenHash?: string,
+    ipAddress?: string,
+    currentIdentityFamilyId?: string
+  ) {
     const bucketKey = `pwchange:${userId}`;
     if (!checkRateLimit(bucketKey, MAX_FAILED_ATTEMPTS, RATE_LIMIT_WINDOW_MS, ipAddress)) {
       throw new AuthRateLimitError('Too many failed password change attempts. Please wait 15 minutes.', 900);
@@ -1723,12 +1764,15 @@ export const authService = {
             WHERE user_id = ? AND revoked_at IS NULL
           `).run(userId);
 
+      const identityRevoked = revokeIdentitySessionsForUser(userId, 'password_changed', currentIdentityFamilyId);
+      const totalRevoked = Number(revokedRes.changes || 0) + identityRevoked;
+
       recordSecurityEvent({
         userId,
         eventType: 'PASSWORD_CHANGED',
         severity: 'info',
         ipAddress,
-        details: { revokedOtherSessions: Number(revokedRes.changes || 0) },
+        details: { revokedOtherSessions: totalRevoked },
       });
       insertSecurityNotification(
         userId,
@@ -1738,7 +1782,7 @@ export const authService = {
 
       return {
         success: true,
-        revokedOtherSessions: Number(revokedRes.changes || 0),
+        revokedOtherSessions: totalRevoked,
         message: 'Password updated. All other active device sessions have been signed out.',
       };
     });
@@ -1917,6 +1961,18 @@ export const authService = {
       RECOVERY_CODES_REGENERATED: 'Recovery codes generated',
       RECOVERY_CODE_REGEN_FAILED: 'Failed recovery code generation attempt',
       RECOVERY_CODE_FAILED: 'Failed recovery code attempt',
+      IDENTITY_RECOVERY_CODES_GENERATED: 'New device recovery codes created',
+      IDENTITY_RECOVERY_CODE_FAILED: 'Failed device recovery code attempt',
+      IDENTITY_RESTORED_WITH_CODE: 'Account restored on a new device',
+      IDENTITY_TRANSFER_STARTED: 'Device transfer code created',
+      IDENTITY_TRANSFER_COMPLETED: 'Account added on a new device',
+      IDENTITY_TRANSFER_FAILED: 'Failed device transfer attempt',
+      IDENTITY_LEGACY_CLAIMED: 'Existing account linked to this device',
+      IDENTITY_CLAIM_FAILED: 'Failed account link attempt',
+      PRIVILEGED_CLAIM_ATTEMPT: 'Blocked device link attempt on a staff account',
+      IDENTITY_CLAIM_RATE_LIMITED: 'Account link temporarily locked',
+      ACCOUNT_SELF_DELETED: 'Account deleted by member',
+      TRUST_THROTTLE_TRIGGERED: 'Posting limit reached for account level',
       DEVICE_RESET_CODE_CREATED: '10-minute device reset code generated',
       DEVICE_RESET_CODE_REVOKED: '10-minute device reset code cancelled',
       DEVICE_RESET_CODE_USED: '10-minute device reset code used',
@@ -2162,6 +2218,8 @@ export const authService = {
             revoked_reason = 'password_reset_recovery_code'
         WHERE user_id = ? AND revoked_at IS NULL
       `).run(user.id);
+      const identityRevoked = revokeIdentitySessionsForUser(user.id, 'password_reset_recovery_code');
+      const totalRevoked = Number(revokedRes.changes || 0) + identityRevoked;
 
       db.prepare('DELETE FROM account_lockouts WHERE user_id = ?').run(user.id);
 
@@ -2184,13 +2242,13 @@ export const authService = {
         identifier: user.username || normalizedHandle,
         ipAddress,
         userAgent: input.userAgent,
-        details: { method: 'recovery_code', revokedSessions: Number(revokedRes.changes || 0) },
+        details: { method: 'recovery_code', revokedSessions: totalRevoked },
       });
 
       insertSecurityNotification(
         user.id,
         'Password Changed via Recovery Code',
-        `A single-use recovery code was used to reset your password and all ${Number(revokedRes.changes || 0)} active session(s) were signed out. You have ${remainingCount} unused recovery code(s) left.`
+        `A single-use recovery code was used to reset your password and all ${totalRevoked} active session(s) were signed out. You have ${remainingCount} unused recovery code(s) left.`
       );
 
       return {
@@ -2495,6 +2553,8 @@ export const authService = {
             revoked_reason = 'password_reset_device_code'
         WHERE user_id = ? AND revoked_at IS NULL
       `).run(user.id);
+      const identityRevoked = revokeIdentitySessionsForUser(user.id, 'password_reset_device_code');
+      const totalRevoked = Number(revokedRes.changes || 0) + identityRevoked;
 
       db.prepare('DELETE FROM account_lockouts WHERE user_id = ?').run(user.id);
 
@@ -2516,13 +2576,13 @@ export const authService = {
         identifier: user.username || normalizedHandle,
         ipAddress,
         userAgent: input.userAgent,
-        details: { method: 'device_reset_code', revokedSessions: Number(revokedRes.changes || 0) },
+        details: { method: 'device_reset_code', revokedSessions: totalRevoked },
       });
 
       insertSecurityNotification(
         user.id,
         'Password Changed via Device Reset Code',
-        `A one-time 10-minute reset code was used to change your password and sign out all ${Number(revokedRes.changes || 0)} active session(s).`
+        `A one-time 10-minute reset code was used to change your password and sign out all ${totalRevoked} active session(s).`
       );
 
       return {

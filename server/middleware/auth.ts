@@ -9,6 +9,7 @@ import {
   recordSecurityEvent,
   verifyPassword,
 } from '../utils/security.js';
+import { identityService } from '../services/identityService.js';
 
 export type UserRole = 'admin' | 'moderator' | 'staff' | 'student';
 
@@ -69,6 +70,21 @@ export function extractRefreshToken(req: Request): string | null {
   const bodyToken = typeof (req.body as any)?.refreshToken === 'string' ? (req.body as any).refreshToken.trim() : '';
   if (bodyToken) return bodyToken;
   return parseCookieValue(req.headers.cookie, 'sb_refresh');
+}
+
+/**
+ * Reads the device-bound identity access credential (HttpOnly cookie or Bearer).
+ * It is separate from the legacy sb_session cookie so both auth systems can run in parallel.
+ */
+export function extractIdentityToken(req: Request): string | null {
+  const cookieToken = parseCookieValue(req.headers.cookie, 'sb_id_access');
+  if (cookieToken && cookieToken.startsWith('sbid1.')) return cookieToken;
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const bearer = authHeader.substring(7).trim();
+    if (bearer.startsWith('sbid1.')) return bearer;
+  }
+  return null;
 }
 
 function touchUserActivityThrottled(userId: string, sessionTokenHash?: string, role?: UserRole | string) {
@@ -142,10 +158,15 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction) 
     let resolvedSessionId: string | undefined;
     let resolvedTokenHash: string | undefined;
 
+    const identityToken = extractIdentityToken(req);
+
+    // Staff password sessions live in the sessions table with session_scope='staff'.
+    // Retired ordinary member password sessions are ignored.
     if (rawToken) {
       const tokenHash = hashSessionToken(rawToken);
       const sessionRow = db.prepare(`
         SELECT s.token, s.id as session_id, s.expires_at, s.max_expires_at, s.revoked_at, s.last_active_at, s.created_at,
+               s.session_scope,
                u.id, u.matric_number, u.username, u.role, u.status,
                u.account_restricted_until, u.restriction_reason,
                u.accepted_terms_version, u.last_reauthenticated_at
@@ -157,7 +178,10 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction) 
           AND (s.max_expires_at IS NULL OR datetime(s.max_expires_at) > datetime('now'))
       `).get(tokenHash) as any;
 
-      if (sessionRow) {
+      const isStaffSession = Boolean(
+        sessionRow && sessionRow.session_scope === 'staff' && isPrivilegedRole(sessionRow.role)
+      );
+      if (sessionRow && isStaffSession) {
         let idleExpired = false;
         if (isPrivilegedRole(sessionRow.role)) {
           const lastActiveMs = parseTimestampMs(sessionRow.last_active_at || sessionRow.created_at);
@@ -206,6 +230,17 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction) 
       }
     }
 
+    // Stage 11: device-bound identity session (signed access credential tied to a device row)
+    if (!resolvedUser && identityToken) {
+      const identitySession = identityService.resolveSession(identityToken);
+      if (identitySession) {
+        isExplicitAuth = true;
+        resolvedSessionId = identitySession.sessionId;
+        resolvedTokenHash = identitySession.sessionTokenHash;
+        resolvedUser = identitySession.user;
+      }
+    }
+
     if (resolvedUser) {
       if (resolvedUser.status === 'suspended') {
         res.status(403).json({
@@ -214,6 +249,7 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction) 
         });
         return;
       }
+      // Every route acts on req.user.id, the internal primary key resolved from the credential above.
       req.user = resolvedUser;
       req.sessionId = resolvedSessionId;
       req.sessionTokenHash = resolvedTokenHash;

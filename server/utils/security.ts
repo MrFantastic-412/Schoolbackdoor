@@ -522,6 +522,7 @@ export function recordSecurityEvent(params: {
   ipAddress?: string | null;
   userAgent?: string | null;
   deviceName?: string | null;
+  deviceId?: string | null;
   details?: Record<string, unknown>;
 }) {
   try {
@@ -571,8 +572,8 @@ export function recordSecurityEvent(params: {
 
     db.prepare(`
       INSERT INTO security_events (
-        id, user_id, event_type, severity, identifier, ip_address, user_agent, device_name, details_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        id, user_id, event_type, severity, identifier, ip_address, user_agent, device_name, device_id, details_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       safeUserId,
@@ -582,6 +583,7 @@ export function recordSecurityEvent(params: {
       params.ipAddress ? sanitizeInputText(params.ipAddress, 64) : null,
       params.userAgent ? sanitizeInputText(params.userAgent, 220) : null,
       params.deviceName ? sanitizeInputText(params.deviceName, 80) : null,
+      params.deviceId && /^dev-[0-9a-f-]{36}$/i.test(params.deviceId) ? params.deviceId : null,
       sanitizedDetails
     );
     return id;

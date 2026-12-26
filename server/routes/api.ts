@@ -3,6 +3,7 @@ import type { Request, Response, NextFunction } from 'express';
 import crypto from 'node:crypto';
 import {
   authMiddleware,
+  extractIdentityToken,
   extractRefreshToken,
   extractSessionToken,
   hasRecentReauth,
@@ -13,7 +14,10 @@ import {
   requireTermsAccepted,
 } from '../middleware/auth.js';
 import { AuthRateLimitError, authService } from '../services/authService.js';
-import { getSessionPolicyForRole } from '../utils/security.js';
+import { identityService } from '../services/identityService.js';
+import { clearIdentityCookies, identityRouter } from './identity.js';
+import { getSessionPolicyForRole, isPrivilegedRole, recordSecurityEvent } from '../utils/security.js';
+import { TrustError, trustService } from '../services/trustService.js';
 import { blockService } from '../services/blockService.js';
 import { userService } from '../services/userService.js';
 import { postService } from '../services/postService.js';
@@ -71,6 +75,32 @@ apiRouter.use((req: Request, res: Response, next: NextFunction) => {
   }
   next();
 });
+
+// Stage 11 device identity routes (parallel to legacy username/password auth)
+apiRouter.use('/identity', identityRouter);
+
+// Central guard: every /admin and /mod route requires a privileged staff role.
+// Ordinary device identities always receive 403 here, even if a route forgot requireRole.
+apiRouter.use(['/admin', '/mod'], (req: Request, res: Response, next: NextFunction) => {
+  if (!req.user) {
+    res.status(401).json({ error: 'Authentication required.' });
+    return;
+  }
+  if (!isPrivilegedRole(req.user.role)) {
+    res.status(403).json({ error: 'Forbidden. Privileged access required.', code: 'INSUFFICIENT_PRIVILEGES' });
+    return;
+  }
+  next();
+});
+
+function sendTrustError(res: Response, err: any): boolean {
+  if (err instanceof TrustError) {
+    if (err.retryAfterSeconds) res.setHeader('Retry-After', String(err.retryAfterSeconds));
+    res.status(err.status).json({ error: err.message, code: err.code });
+    return true;
+  }
+  return false;
+}
 
 const IS_SERVERLESS_RUNTIME = Boolean(
   process.env.VERCEL ||
@@ -267,21 +297,6 @@ apiRouter.get('/auth/challenge', (req: Request, res: Response) => {
   }
 });
 
-apiRouter.get('/auth/check-username', (req: Request, res: Response) => {
-  try {
-    const ip = req.ip || req.socket.remoteAddress;
-    const raw = typeof req.query.username === 'string' ? req.query.username : '';
-    res.json(authService.checkUsernameAvailability(raw, ip));
-  } catch (err: any) {
-    if (err instanceof AuthRateLimitError || err?.status === 429) {
-      res.setHeader('Retry-After', String(err.retryAfterSeconds || 300));
-      res.status(429).json({ error: err.message, retryAfterSeconds: err.retryAfterSeconds || 300 });
-      return;
-    }
-    res.status(400).json({ error: err?.message || 'Unable to check username availability.' });
-  }
-});
-
 apiRouter.get('/auth/setup-status', (_req: Request, res: Response) => {
   res.json(authService.getFirstRunAdminSetupStatus());
 });
@@ -301,61 +316,19 @@ apiRouter.post('/auth/setup-admin', (req: Request, res: Response) => {
   }
 });
 
-apiRouter.post('/auth/register', (req: Request, res: Response) => {
-  try {
-    if (req.body?.acceptTerms !== true) {
-      res.status(400).json({
-        error: 'You must accept the Terms of Service and Community Guidelines before creating an account.',
-        code: 'TERMS_ACCEPTANCE_REQUIRED',
-      });
-      return;
-    }
-    const ip = req.ip || req.socket.remoteAddress;
-    const idempotencyKey =
-      (typeof req.body?.idempotencyKey === 'string' && req.body.idempotencyKey.trim()) ||
-      (typeof req.headers['idempotency-key'] === 'string' && req.headers['idempotency-key'].trim()) ||
-      undefined;
-
-    const result = authService.register(
-      {
-        ...req.body,
-        idempotencyKey,
-        userAgent: req.headers['user-agent'],
-        requireBotChallenge: true,
-      },
-      ip
-    );
-
-    if (result.token) {
-      setSessionCookie(req, res, result.token, result.refreshToken, result.user?.role);
-    }
-    const { refreshToken: _rt, ...safeResult } = result as Record<string, any>;
-    res.status(201).json({
-      ...safeResult,
-      user: sanitizeAuthUserPayload(result.user),
-      message: 'Account created! Save your 10 single-use recovery codes somewhere safe — they are shown only once.',
-    });
-  } catch (err: any) {
-    if (err instanceof AuthRateLimitError || err?.status === 429) {
-      res.setHeader('Retry-After', String(err.retryAfterSeconds || 3600));
-      res.status(429).json({ error: err.message, retryAfterSeconds: err.retryAfterSeconds || 3600 });
-      return;
-    }
-    sendApiMediaError(res, err, 400);
-  }
-});
-
-apiRouter.post('/auth/login', async (req: Request, res: Response) => {
+// Admin and Moderator password sign-in only. Ordinary member password login is retired.
+apiRouter.post('/staff/auth/login', async (req: Request, res: Response) => {
   try {
     const { username, identifier, password, mfaCode, keepSignedIn } = req.body || {};
     const rememberDevice = keepSignedIn !== false;
     const loginHandle = typeof username === 'string' && username.trim() ? username : identifier;
     const ip = req.ip || req.socket.remoteAddress;
     const userAgent = req.headers['user-agent'];
-    const result = authService.login(loginHandle, password, ip, userAgent, mfaCode);
+    const result = authService.login(loginHandle, password, ip, userAgent, mfaCode, { staffOnly: true });
     const profile = userService.getProfileByUserId(result.user.id, result.user.id, result.user.role);
     if (result.token) {
       setSessionCookie(req, res, result.token, result.refreshToken, result.user?.role, rememberDevice);
+      clearIdentityCookies(req, res);
     }
     const { refreshToken: _rt, ...safeResult } = result as Record<string, any>;
     res.json({
@@ -374,7 +347,7 @@ apiRouter.post('/auth/login', async (req: Request, res: Response) => {
       await new Promise((resolve) => setTimeout(resolve, Math.min(err.progressiveDelayMs, 5000)));
     }
     const isMfaRequired = typeof err?.message === 'string' && err.message.startsWith('MFA_REQUIRED:');
-    const statusCode = isMfaRequired ? 403 : 401;
+    const statusCode = err?.status === 403 ? 403 : isMfaRequired ? 403 : 401;
     res.status(statusCode).json({
       error: err.message,
       mfaRequired: isMfaRequired,
@@ -458,7 +431,8 @@ apiRouter.post('/auth/change-password', requireAuth, (req: Request, res: Respons
       req.body?.currentPassword || '',
       req.body?.newPassword || '',
       req.sessionTokenHash,
-      ip
+      ip,
+      req.user!.role === 'student' ? req.sessionId : undefined
     );
     res.json(result);
   } catch (err: any) {
@@ -507,6 +481,7 @@ apiRouter.post('/auth/mfa/disable', requireRole('admin', 'moderator'), (req: Req
 
 apiRouter.post('/auth/logout', (req: Request, res: Response) => {
   const token = extractSessionToken(req);
+  const identityToken = extractIdentityToken(req);
   const ip = req.ip || req.socket.remoteAddress;
   const clientId = typeof req.body?.clientId === 'string' ? req.body.clientId : undefined;
   if (req.user?.id) {
@@ -516,7 +491,13 @@ apiRouter.post('/auth/logout', (req: Request, res: Response) => {
   if (token) {
     authService.logout(token, ip);
   }
+  if (identityToken) {
+    identityService.logoutByIdentityToken(identityToken, ip);
+  }
   clearSessionCookie(req, res);
+  if (identityToken) {
+    clearIdentityCookies(req, res);
+  }
   res.json({ success: true, message: 'Signed out successfully.' });
 });
 
@@ -819,7 +800,8 @@ apiRouter.get('/mentions/candidates', requireAuth, (req: Request, res: Response)
 apiRouter.get('/users/:id/profile', (req: Request, res: Response) => {
   const viewerId = req.user?.id;
   const viewerRole = req.user?.role;
-  const profile = userService.getProfileByUserId(req.params.id, viewerId, viewerRole);
+  const resolvedUserId = userService.resolveUserId(req.params.id);
+  const profile = resolvedUserId ? userService.getProfileByUserId(resolvedUserId, viewerId, viewerRole) : null;
   if (!profile) {
     res.status(404).json({ error: 'Student profile not found.' });
     return;
@@ -829,7 +811,12 @@ apiRouter.get('/users/:id/profile', (req: Request, res: Response) => {
 
 apiRouter.post('/users/:id/connect', requireAuth, (req: Request, res: Response) => {
   try {
-    const result = userService.toggleConnection(req.user!.id, req.params.id);
+    const targetUserId = userService.resolveUserId(req.params.id);
+    if (!targetUserId) {
+      res.status(404).json({ error: 'User not found.' });
+      return;
+    }
+    const result = userService.toggleConnection(req.user!.id, targetUserId);
     res.json(result);
   } catch (err: any) {
     const status = String(err?.message || '').includes('blocked') ? 403 : 400;
@@ -841,7 +828,12 @@ apiRouter.get('/users/:id/posts', (req: Request, res: Response) => {
   const viewerId = req.user?.id || '';
   const viewerRole = req.user?.role || 'student';
   const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
-  const posts = postService.getUserPublicPosts(req.params.id, viewerId, viewerRole, limit);
+  const resolvedUserId = userService.resolveUserId(req.params.id);
+  if (!resolvedUserId) {
+    res.status(404).json({ error: 'Student profile not found.' });
+    return;
+  }
+  const posts = postService.getUserPublicPosts(resolvedUserId, viewerId, viewerRole, limit);
   res.json(posts);
 });
 
@@ -853,7 +845,12 @@ apiRouter.get('/me/blocks', requireAuth, (req: Request, res: Response) => {
 
 apiRouter.post('/users/:id/block', requireAuth, (req: Request, res: Response) => {
   try {
-    const result = blockService.blockUser(req.user!.id, req.params.id);
+    const targetUserId = userService.resolveUserId(req.params.id);
+    if (!targetUserId) {
+      res.status(404).json({ error: 'User not found.' });
+      return;
+    }
+    const result = blockService.blockUser(req.user!.id, targetUserId);
     res.json(result);
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -862,7 +859,12 @@ apiRouter.post('/users/:id/block', requireAuth, (req: Request, res: Response) =>
 
 apiRouter.post('/users/:id/unblock', requireAuth, (req: Request, res: Response) => {
   try {
-    const result = blockService.unblockUser(req.user!.id, req.params.id);
+    const targetUserId = userService.resolveUserId(req.params.id);
+    if (!targetUserId) {
+      res.status(404).json({ error: 'User not found.' });
+      return;
+    }
+    const result = blockService.unblockUser(req.user!.id, targetUserId);
     res.json(result);
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -1034,6 +1036,13 @@ apiRouter.post('/posts', requireAuth, requireNotRestricted, requireTermsAccepted
       return;
     }
 
+    try {
+      trustService.assertCanCreatePost(req.user!.id, req.body?.content);
+    } catch (err: any) {
+      if (sendTrustError(res, err)) return;
+      throw err;
+    }
+
     const post = postService.createPost(req.user!.id, req.body, req.user!.role);
     if (post?.location) {
       try {
@@ -1176,6 +1185,13 @@ apiRouter.post('/posts/:id/comments', requireAuth, requireNotRestricted, require
       res.status(400).json({ error: `Maximum of ${maxImgs} images allowed per comment.` });
       return;
     }
+    try {
+      trustService.assertCanCreateComment(req.user!.id, req.body?.content);
+    } catch (err: any) {
+      if (sendTrustError(res, err)) return;
+      throw err;
+    }
+
     const comment = commentReactionService.addComment(
       req.params.id,
       req.user!.id,
@@ -1378,6 +1394,13 @@ apiRouter.post('/chats/:id/messages', requireAuth, requireNotRestricted, (req: R
     if (typeof req.body?.text === 'string' && req.body.text.trim().length > maxMsgLen) {
       res.status(400).json({ error: `Message exceeds configured limit of ${maxMsgLen} characters.` });
       return;
+    }
+
+    try {
+      trustService.assertCanSendMessage(req.user!.id);
+    } catch (err: any) {
+      if (sendTrustError(res, err)) return;
+      throw err;
     }
 
     const message = chatService.sendMessage(req.params.id, req.user!.id, req.body);
@@ -2233,6 +2256,68 @@ apiRouter.post('/admin/jobs/purge-72h', requireRole('admin'), (req: Request, res
     res.json(summary);
   } catch {
     res.status(500).json({ error: '72-hour purge job encountered an internal error.' });
+  }
+});
+
+// In-app account deletion for device identity users (and legacy students with re-auth).
+// Erases personal data, content, linked media, devices, recovery codes and all sessions.
+apiRouter.delete('/account', requireAuth, (req: Request, res: Response) => {
+  try {
+    const confirmation = req.body?.confirmation;
+    if (confirmation !== 'DELETE') {
+      res.status(400).json({ error: 'Please confirm account deletion with confirmation: DELETE.' });
+      return;
+    }
+    if (req.user!.role !== 'student') {
+      res.status(403).json({ error: 'Staff accounts cannot be deleted here. Use the staff account flow.' });
+      return;
+    }
+
+    const userRow = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.user!.id) as
+      | { password_hash?: string }
+      | undefined;
+    if (!userRow) {
+      res.status(404).json({ error: 'Account not found.' });
+      return;
+    }
+    const deviceOnly = userRow.password_hash === '!DEVICE_ONLY';
+    const ip = req.ip || req.socket.remoteAddress;
+
+    if (!deviceOnly) {
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      if (password) {
+        authService.reauthenticate(req.user!.id, password, ip);
+      } else if (!hasRecentReauth(req.user)) {
+        res.status(403).json({
+          error: 'Please re-enter your password before deleting your account.',
+          code: 'REAUTH_REQUIRED',
+        });
+        return;
+      }
+    }
+
+    recordSecurityEvent({
+      userId: req.user!.id,
+      eventType: 'ACCOUNT_SELF_DELETED',
+      severity: 'info',
+      ipAddress: ip,
+      userAgent: req.headers['user-agent'],
+      details: { method: deviceOnly ? 'identity_session' : 'password_reauth' },
+    });
+
+    const reason =
+      typeof req.body?.reason === 'string' && req.body.reason.trim()
+        ? req.body.reason.trim().slice(0, 200)
+        : 'Member requested in-app account deletion';
+    const result = adminSecurityService.deleteUserPermanently(req.user!.id, req.user!.id, reason);
+
+    clearSessionCookie(req, res);
+    clearIdentityCookies(req, res);
+    res.json({ ...result, signedOut: true });
+  } catch (err: any) {
+    const msg = String(err?.message || 'Failed to delete account.');
+    const status = err?.status === 429 ? 429 : msg.startsWith('Forbidden') ? 403 : 400;
+    res.status(status).json({ error: msg, ...(err?.code ? { code: err.code } : {}) });
   }
 });
 

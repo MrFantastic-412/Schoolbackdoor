@@ -4,7 +4,7 @@ import { db, runInTransaction } from '../db/database.js';
 import { cache } from '../utils/cache.js';
 import { sseManager } from '../realtime/sseManager.js';
 import { adminSecurityService } from './adminSecurityService.js';
-import { authService, hashPassword, verifyPassword } from './authService.js';
+import { authService, hashPassword, verifyPassword, revokeIdentitySessionsForUser } from './authService.js';
 import { presenceService } from './presenceService.js';
 import { fileService, getUploadsDir } from './fileService.js';
 import { deletionService } from './deletionService.js';
@@ -547,7 +547,7 @@ export const adminControlService = {
     }, undefined, true);
 
     // Admin-created accounts are assigned desired role and verified community badge
-    db.prepare('UPDATE users SET role = ?, verification_code = NULL WHERE id = ?').run(
+    db.prepare('UPDATE users SET role = ? WHERE id = ?').run(
       role,
       created.user.id
     );
@@ -1406,7 +1406,8 @@ export const adminControlService = {
           revoked_reason = ?
       WHERE user_id = ? AND revoked_at IS NULL
     `).run(reason, targetUserId);
-    const revokedCount = Number(res.changes || 0);
+    const identityRevoked = revokeIdentitySessionsForUser(targetUserId, reason);
+    const revokedCount = Number(res.changes || 0) + identityRevoked;
     recordSecurityEvent({
       userId: targetUserId,
       eventType: 'ADMIN_REVOKED_ALL_USER_SESSIONS',

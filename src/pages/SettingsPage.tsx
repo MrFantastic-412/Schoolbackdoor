@@ -38,11 +38,12 @@ import { api } from '../api/client';
 import { CAMPUS_AREA_OPTIONS, snapCoordsToArea } from '../data/locationAreas';
 import { GlassButton, GlassCard, GlassPasswordInput, GlassTab } from '../components/glass';
 import { UserAvatar } from '../components/common/UserAvatar';
-import { downloadRecoveryCodesTxt } from '../components/auth/AuthModal';
+import { SecurityRecoverySection } from '../components/settings/SecurityRecoverySection';
 import { IMAGE_UPLOAD_GUIDANCE } from '../utils/imageCompression';
 import { ThemePreference, useTheme } from '../utils/useTheme';
 import { triggerHaptic } from '../utils/haptics';
 import { evaluatePasswordStrength } from '../utils/passwordStrength';
+import { clearStoredIdentity } from '../identity/storage';
 
 const AvatarCropModal = lazy(() =>
   import('../components/profile/AvatarCropModal').then((m) => ({ default: m.AvatarCropModal }))
@@ -53,7 +54,6 @@ export type SettingsSectionTab = 'privacy' | 'devices' | 'blocked' | 'notificati
 interface SettingsPageProps {
   profile?: StudentProfile;
   onProfileUpdated?: (updated: StudentProfile) => void;
-  onOpenAuth?: (mode?: 'login' | 'register') => void;
   onLogout?: () => void;
   onNavigateToTab?: (tab: any) => void;
   requestedSection?: SettingsSectionTab | null;
@@ -64,7 +64,6 @@ interface SettingsPageProps {
 export const SettingsPage: React.FC<SettingsPageProps> = ({
   profile,
   onProfileUpdated,
-  onOpenAuth,
   onLogout,
   onNavigateToTab,
   requestedSection,
@@ -348,7 +347,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
   const settingsTabItems = [
     { id: 'privacy' as const, label: 'Privacy', icon: <Shield className="w-3.5 h-3.5" /> },
-    { id: 'devices' as const, label: 'Security & Devices', icon: <KeyRound className="w-3.5 h-3.5" /> },
+    { id: 'devices' as const, label: 'Security & recovery', icon: <KeyRound className="w-3.5 h-3.5" /> },
     {
       id: 'blocked' as const,
       label: 'Blocked',
@@ -735,675 +734,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           </GlassCard>
         )}
 
-        {/* 1B. SECURITY & ACTIVE DEVICES */}
+        {/* 1B. SECURITY & RECOVERY */}
         {activeSettingsTab === 'devices' && (
-          <div className="flex flex-col gap-4 animate-sb-in">
-            <GlassCard tone="cream" padding="lg" className="flex flex-col gap-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#171613]/10 dark:border-[#F5EFE3]/10 pb-3">
-                <div className="flex items-center gap-2">
-                  <Smartphone className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
-                  <h2 className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3]">
-                    Devices &amp; Active Sessions ({sessions.length}/{sessionLimits.maxActiveDevices})
-                  </h2>
-                </div>
-                {profile?.userId && sessions.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    {sessions.length > 1 && (
-                      <GlassButton
-                        variant="glass"
-                        size="sm"
-                        onClick={async () => {
-                          try {
-                            const res = await api.revokeOtherSessions();
-                            showNotice(`Signed out ${res.revokedCount} other device(s).`);
-                            await loadSessionsAndSecurity();
-                          } catch (e: any) {
-                            showNotice(e?.message || 'Unable to sign out other devices.');
-                          }
-                        }}
-                      >
-                        Sign Out All Other Devices
-                      </GlassButton>
-                    )}
-                    <GlassButton
-                      variant="black"
-                      size="sm"
-                      onClick={async () => {
-                        try {
-                          await api.revokeAllSessions();
-                          triggerHaptic('success');
-                          onLogout?.();
-                        } catch (e: any) {
-                          showNotice(e?.message || 'Unable to sign out everywhere.');
-                        }
-                      }}
-                    >
-                      Sign Out Everywhere
-                    </GlassButton>
-                  </div>
-                )}
-              </div>
-
-              <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] bg-[#E8DDCC]/50 dark:bg-white/5 px-3.5 py-2.5 rounded-xl leading-relaxed">
-                Up to <strong>{sessionLimits.maxActiveDevices}</strong> concurrent devices are allowed per account. Sessions rotate silently every <strong>{sessionLimits.accessTtlMinutes}m</strong>, expire after <strong>{sessionLimits.refreshTtlDays} days</strong> of inactivity, and require fresh sign-in after <strong>{sessionLimits.maxLifetimeDays} days</strong>.
-              </div>
-
-              {!profile?.userId ? (
-                <div className="py-6 text-center text-xs text-[#635B52] dark:text-[#A89F95] glass-subtle rounded-xl">
-                  Sign in to manage active sessions and connected devices.
-                </div>
-              ) : isLoadingSessions ? (
-                <div className="py-6 text-center text-xs text-[#635B52] dark:text-[#A89F95]">
-                  Loading active devices...
-                </div>
-              ) : sessions.length === 0 ? (
-                <div className="py-6 text-center text-xs text-[#635B52] dark:text-[#A89F95] glass-subtle rounded-xl">
-                  No active device sessions found.
-                </div>
-              ) : (
-                <div className="divide-y divide-[#171613]/8 dark:divide-[#F5EFE3]/10 text-xs">
-                  {sessions.map((s) => (
-                    <div key={s.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="flex items-start gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-[#E8DDCC]/75 dark:bg-[#2A2722] text-[#171613] dark:text-[#F5EFE3] flex items-center justify-center shrink-0 mt-0.5">
-                          {s.deviceType === 'phone' ? (
-                            <Smartphone className="w-4 h-4" />
-                          ) : s.deviceType === 'tablet' ? (
-                            <Tablet className="w-4 h-4" />
-                          ) : (
-                            <Laptop className="w-4 h-4" />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-semibold text-[#171613] dark:text-[#F5EFE3]">{s.deviceName}</span>
-                            {s.isCurrent && (
-                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-[#D98BA5] text-[#171613]">
-                                Current Device
-                              </span>
-                            )}
-                            {s.isSuspicious && (
-                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-[#171613] text-[#F5EFE3] dark:bg-[#4A2532]">
-                                New / Unfamiliar
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] font-mono mt-0.5 truncate">
-                            IP {s.ipAddress} · Last active {new Date(s.lastActiveAt || s.createdAt).toLocaleString()}
-                          </div>
-                        </div>
-                      </div>
-
-                      <GlassButton
-                        variant="glass"
-                        size="sm"
-                        disabled={revokingSessionId === s.id}
-                        onClick={async () => {
-                          setRevokingSessionId(s.id);
-                          try {
-                            const res = await api.revokeMySession(s.id);
-                            triggerHaptic('success');
-                            if (res.revokedSelf && onLogout) {
-                              onLogout();
-                              return;
-                            }
-                            showNotice(`Signed out ${s.deviceName}.`);
-                            await loadSessionsAndSecurity();
-                          } catch (e: any) {
-                            showNotice(e?.message || 'Unable to revoke session.');
-                          } finally {
-                            setRevokingSessionId(null);
-                          }
-                        }}
-                      >
-                        {revokingSessionId === s.id ? 'Signing out...' : s.isCurrent ? 'Sign Out Here' : 'Sign Out'}
-                      </GlassButton>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </GlassCard>
-
-            {profile?.userId && (
-              <GlassCard tone="cream" padding="lg" className="flex flex-col gap-3.5 text-xs">
-                <div className="flex items-center gap-2 border-b border-[#171613]/10 dark:border-[#F5EFE3]/10 pb-3">
-                  <Lock className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
-                  <h3 className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3]">
-                    Password &amp; Privileged MFA
-                  </h3>
-                </div>
-
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    if (!currentPasswordInput || !newPasswordInput) return;
-                    const pwdCheck = evaluatePasswordStrength(newPasswordInput, profile.handle);
-                    if (!pwdCheck.valid) {
-                      triggerHaptic('error');
-                      showNotice(pwdCheck.error || 'New password must be at least 10 characters and meet complexity rules.');
-                      return;
-                    }
-                    setIsChangingPassword(true);
-                    try {
-                      const res = await api.changePassword(currentPasswordInput, newPasswordInput);
-                      setCurrentPasswordInput('');
-                      setNewPasswordInput('');
-                      triggerHaptic('success');
-                      showNotice(
-                        res.revokedOtherSessions > 0
-                          ? `Password updated and ${res.revokedOtherSessions} other device session(s) signed out.`
-                          : 'Password updated securely.'
-                      );
-                      await loadSessionsAndSecurity();
-                    } catch (err: any) {
-                      triggerHaptic('error');
-                      showNotice(err?.message || 'Unable to change password.');
-                    } finally {
-                      setIsChangingPassword(false);
-                    }
-                  }}
-                  className="space-y-3"
-                >
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
-                    <GlassPasswordInput
-                      autoComplete="current-password"
-                      required
-                      value={currentPasswordInput}
-                      onChange={(e) => setCurrentPasswordInput(e.target.value)}
-                      placeholder="Current password"
-                      visible={showCurrentPassword}
-                      onVisibleChange={setShowCurrentPassword}
-                      showStrengthFeedback={false}
-                      aria-label="Current password"
-                    />
-                    <GlassPasswordInput
-                      autoComplete="new-password"
-                      required
-                      value={newPasswordInput}
-                      onChange={(e) => setNewPasswordInput(e.target.value)}
-                      placeholder="New strong password (10+ chars)"
-                      visible={showNewPassword}
-                      onVisibleChange={setShowNewPassword}
-                      showStrengthFeedback
-                      strengthUsername={profile.handle}
-                      aria-label="New strong password"
-                    />
-                  </div>
-                  <div className="flex justify-end">
-                    <GlassButton type="submit" variant="black" size="sm" loading={isChangingPassword}>
-                      Update Password
-                    </GlassButton>
-                  </div>
-                </form>
-
-                {(profile.role === 'admin' || profile.role === 'moderator') && (
-                  <div className="pt-3 border-t border-[#171613]/10 dark:border-[#F5EFE3]/10 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 font-semibold text-[#171613] dark:text-[#F5EFE3]">
-                        <ShieldAlert className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
-                        <span>Authenticator Two-Factor Authentication ({profile.role === 'admin' ? 'Admin' : 'Moderator'})</span>
-                      </div>
-                      <span className="font-mono text-[11px] uppercase px-2 py-0.5 rounded-md glass-subtle">
-                        {mfaEnabled ? 'Enabled' : 'Disabled'}
-                      </span>
-                    </div>
-
-                    {!mfaEnabled ? (
-                      !mfaSetup ? (
-                        <GlassButton
-                          variant="pink"
-                          size="sm"
-                          disabled={isMfaBusy}
-                          onClick={async () => {
-                            setIsMfaBusy(true);
-                            try {
-                              const res = await api.setupMfa();
-                              setMfaSetup(res);
-                              if (res.sampleCurrentCode) setMfaCodeInput(res.sampleCurrentCode);
-                            } catch (err: any) {
-                              showNotice(err?.message || 'Unable to generate authenticator secret.');
-                            } finally {
-                              setIsMfaBusy(false);
-                            }
-                          }}
-                        >
-                          Configure TOTP Authenticator
-                        </GlassButton>
-                      ) : (
-                        <div className="p-3 rounded-xl glass-subtle space-y-2">
-                          <div className="text-[11px] text-[#635B52] dark:text-[#A89F95]">
-                            Add this secret to your authenticator app, then verify the 6-digit code:
-                          </div>
-                          <code className="font-mono font-bold block select-all text-[#171613] dark:text-[#F5EFE3]">
-                            {mfaSetup.secret}
-                          </code>
-                          <div className="flex gap-2">
-                            <input
-                              type="text"
-                              value={mfaCodeInput}
-                              onChange={(e) => setMfaCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                              placeholder="6-digit code"
-                              maxLength={6}
-                              className="flex-1 px-3 py-1.5 glass-input rounded-xl font-mono"
-                            />
-                            <GlassButton
-                              variant="pink"
-                              size="sm"
-                              disabled={isMfaBusy || mfaCodeInput.length !== 6}
-                              onClick={async () => {
-                                setIsMfaBusy(true);
-                                try {
-                                  await api.verifyMfa(mfaCodeInput);
-                                  setMfaEnabled(true);
-                                  setMfaSetup(null);
-                                  setMfaCodeInput('');
-                                  showNotice('Two-factor authentication enabled for your privileged account.');
-                                } catch (err: any) {
-                                  showNotice(err?.message || 'Verification failed.');
-                                } finally {
-                                  setIsMfaBusy(false);
-                                }
-                              }}
-                            >
-                              Verify &amp; Enable
-                            </GlassButton>
-                          </div>
-                        </div>
-                      )
-                    ) : (
-                      <div className="flex flex-col sm:flex-row gap-2">
-                        <input
-                          type="password"
-                          value={mfaDisablePassword}
-                          onChange={(e) => setMfaDisablePassword(e.target.value)}
-                          placeholder="Enter current password to disable 2FA"
-                          className="flex-1 px-3 py-1.5 glass-input rounded-xl"
-                        />
-                        <GlassButton
-                          variant="black"
-                          size="sm"
-                          disabled={isMfaBusy || !mfaDisablePassword}
-                          onClick={async () => {
-                            setIsMfaBusy(true);
-                            try {
-                              await api.disableMfa(mfaDisablePassword);
-                              setMfaEnabled(false);
-                              setMfaDisablePassword('');
-                              showNotice('Two-factor authentication disabled.');
-                            } catch (err: any) {
-                              showNotice(err?.message || 'Unable to disable 2FA.');
-                            } finally {
-                              setIsMfaBusy(false);
-                            }
-                          }}
-                        >
-                          Disable 2FA
-                        </GlassButton>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </GlassCard>
-            )}
-
-            {profile?.userId && (
-              <GlassCard tone="cream" padding="lg" className="flex flex-col gap-3.5 text-xs">
-                <div className="flex items-center justify-between gap-2 border-b border-[#171613]/10 dark:border-[#F5EFE3]/10 pb-3">
-                  <div className="flex items-center gap-2">
-                    <Smartphone className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
-                    <h3 className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3]">
-                      10-Minute Reset Code (for Another Device)
-                    </h3>
-                  </div>
-                  {activeDeviceResetCode && resetCodeSecondsLeft > 0 && (
-                    <span className="font-mono text-[11px] px-2.5 py-0.5 rounded-md bg-[#F6E2E6] dark:bg-[#4A2532] text-[#171613] dark:text-[#F5EFE3] tabular-nums">
-                      Expires in {Math.floor(resetCodeSecondsLeft / 60)}:{String(resetCodeSecondsLeft % 60).padStart(2, '0')}
-                    </span>
-                  )}
-                </div>
-
-                <p className="text-[11px] text-[#635B52] dark:text-[#A89F95] leading-relaxed">
-                  Locked out on another phone or browser while still signed in here? Create a one-time reset code valid for <strong>10 minutes</strong> and enter it under <strong>Recovery → Signed-In Device</strong> on that device.
-                </p>
-
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    if (isGeneratingResetCode) return;
-                    setIsGeneratingResetCode(true);
-                    try {
-                      const res = await api.generateDeviceResetCode(deviceResetPassword || undefined);
-                      setActiveDeviceResetCode({ code: res.code, expiresAt: res.expiresAt });
-                      setDeviceResetPassword('');
-                      setCopiedDeviceResetCode(false);
-                      triggerHaptic('success');
-                      showNotice('One-time 10-minute reset code created.');
-                      api.getMySecurityEvents(20).then(setSecurityEvents).catch(() => {});
-                    } catch (err: any) {
-                      triggerHaptic('error');
-                      showNotice(err?.message || 'Unable to create 10-minute reset code.');
-                    } finally {
-                      setIsGeneratingResetCode(false);
-                    }
-                  }}
-                  className="flex flex-col sm:flex-row gap-2.5"
-                >
-                  <div className="relative flex-1">
-                    <input
-                      type={showDeviceResetPassword ? 'text' : 'password'}
-                      autoComplete="current-password"
-                      value={deviceResetPassword}
-                      onChange={(e) => setDeviceResetPassword(e.target.value)}
-                      placeholder="Re-enter your current password"
-                      className="w-full px-3.5 py-2 pr-9 rounded-xl glass-input text-xs text-[#171613] dark:text-[#F5EFE3]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowDeviceResetPassword((v) => !v)}
-                      aria-label={showDeviceResetPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
-                    >
-                      {showDeviceResetPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
-                  <GlassButton type="submit" variant="pink" size="sm" loading={isGeneratingResetCode}>
-                    <KeyRound className="w-3.5 h-3.5" />
-                    <span>Generate 10-Minute Code</span>
-                  </GlassButton>
-                </form>
-
-                {activeDeviceResetCode && resetCodeSecondsLeft > 0 && (
-                  <div className="p-3.5 rounded-2xl glass-subtle border border-[#D98BA5]/55 space-y-2.5 animate-sb-in">
-                    <div className="text-[11px] font-semibold text-[#171613] dark:text-[#F5EFE3]">
-                      One-time reset code (expires in {Math.floor(resetCodeSecondsLeft / 60)}m {String(resetCodeSecondsLeft % 60).padStart(2, '0')}s):
-                    </div>
-                    <div className="px-3 py-2.5 rounded-xl bg-[#FFFCF7]/90 dark:bg-[#1E1C18] border border-[#171613]/10 dark:border-white/10 font-mono text-sm font-bold tracking-widest text-center text-[#171613] dark:text-[#F5EFE3] select-all">
-                      {activeDeviceResetCode.code}
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <GlassButton
-                        type="button"
-                        variant="glass"
-                        size="sm"
-                        onClick={async () => {
-                          try {
-                            await navigator.clipboard.writeText(activeDeviceResetCode.code);
-                            setCopiedDeviceResetCode(true);
-                            triggerHaptic('success');
-                          } catch {
-                            showNotice('Clipboard unavailable; copy the code above manually.');
-                          }
-                        }}
-                      >
-                        {copiedDeviceResetCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>{copiedDeviceResetCode ? 'Copied' : 'Copy Code'}</span>
-                      </GlassButton>
-                      <GlassButton
-                        type="button"
-                        variant="black"
-                        size="sm"
-                        onClick={async () => {
-                          try {
-                            await api.revokeDeviceResetCode();
-                            setActiveDeviceResetCode(null);
-                            showNotice('Active device reset code cancelled.');
-                            api.getMySecurityEvents(20).then(setSecurityEvents).catch(() => {});
-                          } catch (err: any) {
-                            showNotice(err?.message || 'Unable to revoke reset code.');
-                          }
-                        }}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Revoke Code</span>
-                      </GlassButton>
-                    </div>
-                  </div>
-                )}
-              </GlassCard>
-            )}
-
-            {profile?.userId && (() => {
-              const isLegacyNoCodes = Boolean(
-                recoveryStatus && recoveryStatus.generatedAt === null && recoveryStatus.remainingCount === 0
-              );
-              const isRunningLow = Boolean(
-                !isLegacyNoCodes && recoveryStatus && recoveryStatus.remainingCount <= 2
-              );
-              return (
-                <GlassCard tone="cream" padding="lg" className="flex flex-col gap-3.5 text-xs">
-                  <div className="flex items-center justify-between gap-2 border-b border-[#171613]/10 dark:border-[#F5EFE3]/10 pb-3">
-                    <div className="flex items-center gap-2">
-                      <KeyRound className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
-                      <h3 className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3]">
-                        Single-Use Recovery Codes
-                      </h3>
-                    </div>
-                    <span className="font-mono text-[11px] px-2.5 py-0.5 rounded-md glass-subtle text-[#171613] dark:text-[#F5EFE3] tabular-nums">
-                      {recoveryStatus
-                        ? isLegacyNoCodes
-                          ? 'Not generated yet'
-                          : `${recoveryStatus.remainingCount}/${recoveryStatus.totalCount} unused`
-                        : 'Checking...'}
-                    </span>
-                  </div>
-
-                  {isLegacyNoCodes ? (
-                    <div className="p-3 rounded-xl bg-[#F6E2E6]/75 dark:bg-[#4A2532]/55 border border-[#D98BA5]/55 text-[11px] text-[#171613] dark:text-[#F5EFE3] leading-relaxed flex items-start gap-2">
-                      <ShieldAlert className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0 mt-0.5" />
-                      <span>
-                        <strong>Legacy account check:</strong> You have not generated single-use recovery codes yet. Generate 10 codes now so you can reset your password without email or SMS if you ever lose access.
-                      </span>
-                    </div>
-                  ) : (
-                    <>
-                      {isRunningLow && (
-                        <div className="p-3 rounded-xl bg-[#F6E2E6]/75 dark:bg-[#4A2532]/55 border border-[#D98BA5]/55 text-[11px] text-[#171613] dark:text-[#F5EFE3] leading-relaxed flex items-start gap-2">
-                          <ShieldAlert className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0 mt-0.5" />
-                          <span>
-                            <strong>Running low:</strong> You only have <strong>{recoveryStatus?.remainingCount ?? 0}</strong> unused recovery {recoveryStatus?.remainingCount === 1 ? 'code' : 'codes'} left. Generate 10 fresh codes below before you run out.
-                          </span>
-                        </div>
-                      )}
-                      <p className="text-[11px] text-[#635B52] dark:text-[#A89F95] leading-relaxed">
-                        Existing recovery codes are stored as cryptographic hashes and cannot be viewed again. Regenerating requires re-entering your password, immediately invalidates all unused codes, and shows 10 fresh single-use codes once.
-                      </p>
-                    </>
-                  )}
-
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      if (!regenPassword) return;
-                      setIsRegeneratingCodes(true);
-                      try {
-                        const res = await api.regenerateRecoveryCodes(regenPassword);
-                        const nextStatus: RecoveryCodeStatus = {
-                          remainingCount: res.remainingCount,
-                          totalCount: res.totalCount,
-                          generatedAt: res.generatedAt,
-                          needsInitialSetup: false,
-                        };
-                        setFreshRecoveryCodes(res.recoveryCodes);
-                        setRecoveryStatus(nextStatus);
-                        onRecoveryStatusChanged?.(nextStatus);
-                        setRegenPassword('');
-                        setCopiedFreshCodes(false);
-                        triggerHaptic('success');
-                        showNotice('10 single-use recovery codes generated. Save them immediately.');
-                        api.getMySecurityEvents(20).then(setSecurityEvents).catch(() => {});
-                      } catch (err: any) {
-                        triggerHaptic('error');
-                        showNotice(err?.message || 'Unable to generate recovery codes.');
-                      } finally {
-                        setIsRegeneratingCodes(false);
-                      }
-                    }}
-                    className="flex flex-col sm:flex-row gap-2.5"
-                  >
-                    <input
-                      type="password"
-                      autoComplete="current-password"
-                      required
-                      value={regenPassword}
-                      onChange={(e) => setRegenPassword(e.target.value)}
-                      placeholder={
-                        isLegacyNoCodes
-                          ? 'Enter current password to generate codes'
-                          : 'Enter current password to regenerate codes'
-                      }
-                      className="flex-1 px-3.5 py-2 rounded-xl glass-input text-xs text-[#171613] dark:text-[#F5EFE3]"
-                    />
-                    <GlassButton type="submit" variant="pink" size="sm" loading={isRegeneratingCodes}>
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span>{isLegacyNoCodes ? 'Generate 10 Recovery Codes' : 'Regenerate 10 Codes'}</span>
-                    </GlassButton>
-                  </form>
-
-                  {freshRecoveryCodes && freshRecoveryCodes.length > 0 && (
-                    <div className="p-3.5 rounded-2xl glass-subtle border border-[#D98BA5]/50 space-y-3 animate-sb-in">
-                      <div className="text-[11px] font-semibold text-[#171613] dark:text-[#F5EFE3]">
-                        New Single-Use Recovery Codes (shown once — copy or download now):
-                      </div>
-                      <div className="grid grid-cols-2 gap-2 font-mono text-xs">
-                        {freshRecoveryCodes.map((code, idx) => (
-                          <div
-                            key={code}
-                            className="px-2.5 py-1.5 rounded-lg bg-[#FFFCF7]/85 dark:bg-[#1E1C18] border border-[#171613]/8 dark:border-white/8 text-[#171613] dark:text-[#F5EFE3] flex items-center justify-between gap-1.5"
-                          >
-                            <span className="text-[10px] text-[#635B52] dark:text-[#A89F95]">
-                              {String(idx + 1).padStart(2, '0')}
-                            </span>
-                            <span className="font-semibold tracking-tight select-all">{code}</span>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        <GlassButton
-                          type="button"
-                          variant="glass"
-                          size="sm"
-                          onClick={async () => {
-                            try {
-                              await navigator.clipboard.writeText(freshRecoveryCodes.join('\n'));
-                              setCopiedFreshCodes(true);
-                              triggerHaptic('success');
-                            } catch {
-                              showNotice('Clipboard unavailable; please use Download .txt.');
-                            }
-                          }}
-                        >
-                          {copiedFreshCodes ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                          <span>{copiedFreshCodes ? 'Copied All' : 'Copy Codes'}</span>
-                        </GlassButton>
-                        <GlassButton
-                          type="button"
-                          variant="black"
-                          size="sm"
-                          onClick={() => {
-                            downloadRecoveryCodesTxt(profile.handle, freshRecoveryCodes);
-                            triggerHaptic('success');
-                          }}
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Download .txt</span>
-                        </GlassButton>
-                      </div>
-                    </div>
-                  )}
-                </GlassCard>
-              );
-            })()}
-
-            {profile?.userId && (
-              <GlassCard tone="cream" padding="lg" className="flex flex-col gap-3.5 text-xs">
-                <div className="flex items-center justify-between gap-2 border-b border-[#171613]/10 dark:border-[#F5EFE3]/10 pb-3">
-                  <div className="flex items-center gap-2">
-                    <History className="w-4 h-4 text-[#9E4B68] dark:text-[#E5A4BA]" />
-                    <h3 className="font-serif font-bold text-base text-[#171613] dark:text-[#F5EFE3]">
-                      Recent Security Activity
-                    </h3>
-                  </div>
-                  <GlassButton
-                    type="button"
-                    variant="glass"
-                    size="sm"
-                    disabled={isLoadingEvents}
-                    onClick={() => {
-                      setIsLoadingEvents(true);
-                      api
-                        .getMySecurityEvents(20)
-                        .then(setSecurityEvents)
-                        .finally(() => setIsLoadingEvents(false));
-                    }}
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${isLoadingEvents ? 'animate-spin' : ''}`} />
-                    <span>Refresh</span>
-                  </GlassButton>
-                </div>
-
-                <p className="text-[11px] text-[#635B52] dark:text-[#A89F95] leading-relaxed">
-                  Audit history of sign-ins, password changes, 10-minute device reset codes, session revocations, and recovery actions on your account. Secrets, passwords, and tokens are never logged.
-                </p>
-
-                {isLoadingEvents && securityEvents.length === 0 ? (
-                  <div className="py-5 text-center text-xs text-[#635B52] dark:text-[#A89F95]">
-                    Loading recent security activity...
-                  </div>
-                ) : securityEvents.length === 0 ? (
-                  <div className="py-5 text-center text-xs text-[#635B52] dark:text-[#A89F95] glass-subtle rounded-xl">
-                    No security activity recorded yet.
-                  </div>
-                ) : (
-                  <div className="divide-y divide-[#171613]/8 dark:divide-[#F5EFE3]/10">
-                    {securityEvents.map((ev) => {
-                      const isAlert = ev.severity === 'warning' || ev.severity === 'high' || ev.severity === 'critical';
-                      return (
-                        <div key={ev.id} className="py-3 flex items-start justify-between gap-3">
-                          <div className="flex items-start gap-2.5 min-w-0">
-                            <div
-                              className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
-                                isAlert
-                                  ? 'bg-[#F6E2E6] dark:bg-[#4A2532] text-[#9E4B68] dark:text-[#E5A4BA]'
-                                  : 'bg-[#E8DDCC]/75 dark:bg-[#2A2722] text-[#171613] dark:text-[#F5EFE3]'
-                              }`}
-                            >
-                              {isAlert ? <ShieldAlert className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-semibold text-[#171613] dark:text-[#F5EFE3]">
-                                  {ev.summary}
-                                </span>
-                                {ev.details?.label && (
-                                  <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono bg-[#E8DDCC]/75 dark:bg-white/10 text-[#171613] dark:text-[#F5EFE3]">
-                                    {String(ev.details.label)}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] font-mono mt-0.5 truncate">
-                                {new Date(ev.createdAt).toLocaleString()}
-                                {ev.deviceName ? ` · ${ev.deviceName}` : ''}
-                                {ev.ipAddress ? ` · ${ev.ipAddress}` : ''}
-                              </div>
-                            </div>
-                          </div>
-                          <span
-                            className={`px-2 py-0.5 rounded-md text-[10px] font-mono uppercase shrink-0 ${
-                              isAlert
-                                ? 'bg-[#F6E2E6] dark:bg-[#4A2532] text-[#171613] dark:text-[#F5EFE3]'
-                                : 'glass-subtle text-[#635B52] dark:text-[#A89F95]'
-                            }`}
-                          >
-                            {isAlert ? 'Review' : 'OK'}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </GlassCard>
-            )}
-          </div>
+          <SecurityRecoverySection
+            profile={profile}
+            onRecoveryStatusChanged={onRecoveryStatusChanged}
+            onNotice={showNotice}
+          />
         )}
 
         {/* 2. BLOCKED USERS */}
@@ -1701,7 +1038,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </div>
 
               <p className="text-xs text-[#171613]/85 dark:text-[#F5EFE3]/85 leading-relaxed">
-                This action is irreversible. Type <code className="font-mono font-bold">PERMANENTLY_DELETE</code> and re-enter your current password to erase your profile, content, sessions, and place a SHA-256 deletion tombstone.
+                This action is irreversible. Type <code className="font-mono font-bold">PERMANENTLY_DELETE</code> to erase your profile, content, sessions, and trusted devices. Enter your current password only if this account still uses one.
               </p>
 
               {deleteError && (
@@ -1716,7 +1053,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   autoComplete="current-password"
                   value={deletePassword}
                   onChange={(e) => setDeletePassword(e.target.value)}
-                  placeholder="Current password"
+                  placeholder="Current password (if you use one)"
                   className="px-3.5 py-2 rounded-xl glass-input text-xs text-[#171613] dark:text-[#F5EFE3] min-h-[42px]"
                 />
                 <input
@@ -1740,7 +1077,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                         'User self-service deletion via Settings',
                         deletePassword.trim() || undefined
                       );
-                      if (onLogout) onLogout();
+                      try {
+                        await clearStoredIdentity();
+                      } catch {
+                        // Server-side deletion is complete; local cleanup is best effort before reload.
+                      }
+                      window.location.replace('/');
                     } catch (e: any) {
                       setDeleteError(e.message || 'Failed to delete account.');
                       setIsDeletingAccount(false);
@@ -1767,11 +1109,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            {onOpenAuth && (
-              <GlassButton variant="glass" size="sm" onClick={() => onOpenAuth('login')}>
-                {profile?.userId ? 'Switch Account' : 'Sign In'}
-              </GlassButton>
-            )}
             {onLogout && profile?.userId && (
               <GlassButton variant="black" size="sm" onClick={onLogout}>
                 Sign Out

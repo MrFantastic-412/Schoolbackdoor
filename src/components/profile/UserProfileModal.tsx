@@ -101,7 +101,10 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
   if (!userId) return null;
 
-  const isOwnProfile = Boolean(currentUserId && userId === currentUserId);
+  const targetUserId = profile?.userId || userId;
+  const isOwnProfile = Boolean(
+    currentUserId && (userId === currentUserId || profile?.userId === currentUserId)
+  );
   const isPrivateLocked = Boolean(
     profile?.isPrivate && !isOwnProfile && currentUserRole !== 'admin' && !profile?.isConnected
   );
@@ -115,7 +118,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     triggerHaptic('like');
     setIsBusyAction(true);
     try {
-      const res = await api.toggleConnectUser(userId);
+      const res = await api.toggleConnectUser(targetUserId);
       setProfile((prev) =>
         prev
           ? {
@@ -130,7 +133,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
           ? `Connected with ${profile.name}`
           : `Disconnected from ${profile.name}`
       );
-      const updatedPosts = await api.getUserPosts(userId, 15);
+      const updatedPosts = await api.getUserPosts(targetUserId, 15);
       setPosts(updatedPosts || []);
     } catch (e: any) {
       triggerHaptic('error');
@@ -150,11 +153,11 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     setIsBusyAction(true);
     try {
       if (profile.isBlocked) {
-        await api.unblockUser(userId);
+        await api.unblockUser(targetUserId);
         triggerHaptic('success');
         onNotify?.(`Unblocked ${profile.handle}`);
       } else {
-        await api.blockUser(userId);
+        await api.blockUser(targetUserId);
         triggerHaptic('success');
         onNotify?.(`Blocked ${profile.handle}`);
       }
@@ -177,7 +180,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     try {
       await api.createReport({
         target_type: 'user',
-        target_id: userId,
+        target_id: targetUserId,
         reason: reportReason,
         details: reportDetails.trim() || undefined,
       });
@@ -295,7 +298,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                               return;
                             }
                             onClose();
-                            onMessageUser(userId);
+                            onMessageUser(targetUserId);
                           }}
                         >
                           <MessageSquare className="w-3.5 h-3.5 text-[#D98BA5]" />

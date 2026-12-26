@@ -52,6 +52,7 @@ import {
   RecoveryCodeStatus,
   UserSecurityEvent,
 } from '../types';
+import { hasIdentitySession, refreshIdentitySession } from '../identity/apiClient';
 
 export function resolveApiBase(rawEnvUrl?: string): string {
   const configured =
@@ -316,9 +317,7 @@ async function refreshAccessToken(): Promise<boolean> {
 }
 
 const SKIP_REFRESH_PATHS = [
-  '/auth/login',
-  '/auth/register',
-  '/auth/check-username',
+  '/staff/auth/login',
   '/auth/challenge',
   '/auth/refresh',
   '/auth/logout',
@@ -366,23 +365,25 @@ async function fetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<
     throw err;
   }
 
-  const shouldAttemptRefresh =
+  const canTryLegacyRefresh =
     res.status === 401 &&
     !SKIP_REFRESH_PATHS.some((p) => urlStr.includes(p)) &&
     (hasKnownSession || Boolean(inMemoryAuthToken) || urlStr.endsWith('/api/me'));
 
-  if (shouldAttemptRefresh) {
-    const refreshed = await refreshAccessToken();
-    if (refreshed) {
-      const retryHeaders = buildHeaders();
-      if (inMemoryAuthToken) {
-        retryHeaders['Authorization'] = `Bearer ${inMemoryAuthToken}`;
-      }
+  if (canTryLegacyRefresh) {
+    let refreshed = false;
+    if (hasIdentitySession() && !inMemoryAuthToken && !urlStr.includes('/identity/')) {
+      refreshed = await refreshIdentitySession().then(
+        () => true,
+        () => false
+      );
+    }
+    if (refreshed || (await refreshAccessToken())) {
       try {
         res = await rawFetch(input, {
           ...init,
           credentials: init.credentials ?? (isCrossOriginApi() ? 'include' : 'same-origin'),
-          headers: retryHeaders,
+          headers: buildHeaders(),
         });
       } catch (networkErr: any) {
         if (networkErr?.name === 'AbortError') throw networkErr;
@@ -444,17 +445,7 @@ export const api = {
     return parseJsonOrThrow(res, "Unable to load platform statistics.");
   },
 
-  // --- Authentication ---
-  async getBotChallenge(): Promise<{
-    challengeId: string;
-    nonce: string;
-    difficulty: number;
-    expiresAt: string;
-  }> {
-    const res = await fetch(`${API_BASE}/auth/challenge`);
-    return parseJsonOrThrow(res, 'Unable to initialize signup security check.');
-  },
-
+  // --- Staff Authentication & Legacy Password Reset ---
   async getSetupStatus(): Promise<{ adminNeedsSetup: boolean }> {
     try {
       const res = await fetch(`${API_BASE}/auth/setup-status`);
@@ -480,54 +471,6 @@ export const api = {
     return result;
   },
 
-  async checkUsernameAvailability(username: string): Promise<{
-    available: boolean;
-    normalized: string;
-    valid: boolean;
-    reason?: string;
-  }> {
-    const res = await fetch(`${API_BASE}/auth/check-username?username=${encodeURIComponent(username)}`);
-    return parseJsonOrThrow(res, 'Unable to check username availability.');
-  },
-
-  async register(data: {
-    username: string;
-    password: string;
-    confirmPassword?: string;
-    acceptTerms: boolean;
-    idempotencyKey?: string;
-    botChallengeId: string;
-    botChallengeNonce: string;
-    botChallengeSolution: string;
-    honeypot?: string;
-    name?: string;
-    department?: string;
-    level?: string;
-    hall_of_residence?: string;
-    matric_number?: string;
-    avatarDataUrl?: string;
-    avatarThumbnailDataUrl?: string;
-    avatarUrl?: string;
-  }) {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (data.idempotencyKey) {
-      headers['Idempotency-Key'] = data.idempotencyKey;
-    }
-    const res = await fetch(`${API_BASE}/auth/register`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(data),
-    });
-    const result = await parseJsonOrThrow<any>(res, 'Registration failed.');
-    writeKeepSignedInPreference(true);
-    if (result.token) {
-      this.setToken(result.token);
-    } else {
-      hasKnownSession = true;
-    }
-    return result;
-  },
-
   async getPlatformConfig(): Promise<PlatformConfig | null> {
     const cached = getPublicCached<PlatformConfig>('platform:config');
     if (cached) return cached;
@@ -542,13 +485,13 @@ export const api = {
     }
   },
 
-  async login(username: string, password: string, mfaCode?: string, keepSignedIn = true) {
-    const res = await fetch(`${API_BASE}/auth/login`, {
+  async staffLogin(username: string, password: string, mfaCode?: string, keepSignedIn = true) {
+    const res = await fetch(`${API_BASE}/staff/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password, mfaCode, keepSignedIn }),
     });
-    const result = await parseJsonOrThrow<any>(res, 'Authentication failed.');
+    const result = await parseJsonOrThrow<any>(res, 'Staff authentication failed.');
     writeKeepSignedInPreference(keepSignedIn);
     if (result.token) {
       this.setToken(result.token);
@@ -2049,11 +1992,11 @@ export const api = {
   },
 
   async deleteAccountPermanently(reason?: string, password?: string) {
-    const res = await fetch(`${API_BASE}/user/delete-account`, {
-      method: 'POST',
+    const res = await fetch(`${API_BASE}/account`, {
+      method: 'DELETE',
       headers: getAuthHeaders(),
       body: JSON.stringify({
-        confirmation: 'PERMANENTLY_DELETE',
+        confirmation: 'DELETE',
         reason,
         ...(password ? { password } : {}),
       }),

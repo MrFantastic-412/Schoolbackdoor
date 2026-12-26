@@ -471,6 +471,7 @@ export function createServerApp(): Express {
       'Disallow: /uploads/',
       'Disallow: /admin',
       'Disallow: /mod',
+      'Disallow: /staff',
       'Disallow: /chats',
       'Disallow: /profile',
       'Disallow: /settings',

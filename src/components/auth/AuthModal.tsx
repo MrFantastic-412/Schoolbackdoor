@@ -6,18 +6,15 @@ import {
   Copy,
   Download,
   KeyRound,
-  LogIn,
   ShieldAlert,
   ShieldCheck,
   Smartphone,
   User,
-  UserPlus,
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { StudentProfile } from '../../types';
-import { GlassButton, GlassInput, GlassModal, GlassPasswordInput, GlassTab } from '../glass';
+import { GlassButton, GlassInput, GlassModal, GlassPasswordInput } from '../glass';
 import { SchoolbackdoorLogo } from '../glass/SchoolbackdoorLogo';
-import { solvePowChallenge } from '../../utils/pow';
 import { triggerHaptic } from '../../utils/haptics';
 import { evaluatePasswordStrength } from '../../utils/passwordStrength';
 
@@ -27,10 +24,9 @@ interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   onAuthSuccess: (profile: StudentProfile, message?: string) => void;
-  initialMode?: 'login' | 'register' | 'forgot';
+  initialMode?: 'login' | 'forgot';
 }
 
-const USERNAME_REGEX = /^@[a-zA-Z0-9_]{2,24}$/;
 const REMEMBERED_USERNAME_KEY = 'sb_remembered_username';
 
 export function downloadRecoveryCodesTxt(username: string, codes: string[]) {
@@ -41,9 +37,9 @@ export function downloadRecoveryCodesTxt(username: string, codes: string[]) {
     `Generated: ${new Date().toISOString()}`,
     '',
     'IMPORTANT:',
-    '- Each code works ONCE to reset a forgotten password.',
-    '- Keep this file offline or in a password manager. Anyone with a code and your username can reset your password.',
-    '- Schoolbackdoor has no email, SMS, or manual admin bypass if you lose your password, have no signed-in device, and lose all unused recovery codes.',
+    '- Each code works ONCE to restore your account on a new device.',
+    '- Keep this file offline or in a password manager. Anyone with a code and your handle can enter your account.',
+    '- If you lose this device and have no recovery code, you will lose your account. Schoolbackdoor cannot reset it for you.',
     '',
     ...codes.map((code, i) => `${String(i + 1).padStart(2, '0')}. ${code}`),
     '',
@@ -74,18 +70,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onAuthSuccess,
   initialMode = 'login',
 }) => {
-  const [mode, setMode] = useState<'login' | 'register' | 'forgot' | 'recoveryCodes'>(initialMode);
+  const [mode, setMode] = useState<'login' | 'forgot' | 'recoveryCodes'>(initialMode);
   const [loginUsername, setLoginUsername] = useState('');
   const [keepSignedIn, setKeepSignedIn] = useState(true);
-  const [username, setUsername] = useState('@');
-  const [usernameCheck, setUsernameCheck] = useState<{
-    status: 'idle' | 'checking' | 'available' | 'unavailable';
-    message?: string;
-    checkedFor?: string;
-  }>({ status: 'idle' });
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [honeypot, setHoneypot] = useState('');
 
   const [recoveryUsername, setRecoveryUsername] = useState('');
   const [recoveryCodeInput, setRecoveryCodeInput] = useState('');
@@ -100,7 +89,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [issuedRecoveryCodes, setIssuedRecoveryCodes] = useState<string[]>([]);
   const [copiedCodes, setCopiedCodes] = useState(false);
   const [savedCodesConfirmed, setSavedCodesConfirmed] = useState(false);
-  const [acceptTerms, setAcceptTerms] = useState(false);
 
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -110,7 +98,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [adminSetupPassword, setAdminSetupPassword] = useState('');
   const [showAdminSetupPassword, setShowAdminSetupPassword] = useState(false);
   const isSubmittingRef = useRef(false);
-  const regIdempotencyKeyRef = useRef<string | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -134,12 +121,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setShowPassword(false);
       setShowNewPassword(false);
       setShowAdminSetupPassword(false);
-      setUsernameCheck({ status: 'idle' });
+      setNeedsMfa(false);
+      setMfaCode('');
+      setPassword('');
       const remembered = readRememberedUsername();
       if (remembered) {
         setLoginUsername((prev) => prev || remembered);
       }
-      regIdempotencyKeyRef.current = null;
       setShowAdminSetupForm(false);
       setAdminSetupPassword('');
       void api
@@ -151,68 +139,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   }, [isOpen, initialMode]);
 
-  useEffect(() => {
-    regIdempotencyKeyRef.current = null;
-  }, [username, password]);
-
-  useEffect(() => {
-    if (!isOpen || mode !== 'register') return;
-    if (!USERNAME_REGEX.test(username)) {
-      setUsernameCheck({ status: 'idle' });
-      return;
-    }
-    const target = username;
-    let cancelled = false;
-    setUsernameCheck({ status: 'checking', checkedFor: target });
-    const timer = window.setTimeout(async () => {
-      try {
-        const res = await api.checkUsernameAvailability(target);
-        if (cancelled) return;
-        if (!res.valid) {
-          setUsernameCheck({
-            status: 'unavailable',
-            checkedFor: target,
-            message: res.reason || 'Choose another @username.',
-          });
-        } else if (res.available) {
-          setUsernameCheck({
-            status: 'available',
-            checkedFor: target,
-            message: `${res.normalized} is available`,
-          });
-        } else {
-          setUsernameCheck({
-            status: 'unavailable',
-            checkedFor: target,
-            message: res.reason || `${res.normalized} is already taken.`,
-          });
-        }
-      } catch {
-        if (!cancelled) {
-          setUsernameCheck({ status: 'idle' });
-        }
-      }
-    }, 350);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [isOpen, mode, username]);
-
   if (!isOpen) return null;
 
-  const signupPwdStatus = evaluatePasswordStrength(password, username);
   const resetPwdStatus = evaluatePasswordStrength(newPassword, recoveryUsername);
-
-  const handleUsernameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    let val = e.target.value;
-    if (!val.startsWith('@')) {
-      val = `@${val.replace(/@/g, '')}`;
-    }
-    const cleaned = '@' + val.substring(1).replace(/[^a-zA-Z0-9_]/g, '').slice(0, 24);
-    setUsername(cleaned);
-  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -234,7 +163,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const normalizedLoginHandle = loginUsername.trim().startsWith('@')
         ? loginUsername.trim()
         : `@${loginUsername.trim()}`;
-      const res = await api.login(
+      const res = await api.staffLogin(
         loginUsername.trim(),
         password,
         needsMfa || mfaCode ? mfaCode : undefined,
@@ -253,7 +182,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setMfaCode('');
       setPassword('');
       onAuthSuccess(res.profile, `Welcome back, ${res.profile.name}`);
-      onClose();
     } catch (err: any) {
       triggerHaptic('error');
       if (err?.mfaRequired || (typeof err?.message === 'string' && err.message.includes('MFA_REQUIRED'))) {
@@ -262,72 +190,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       } else {
         setError(err.message || 'Invalid username or password.');
       }
-    } finally {
-      isSubmittingRef.current = false;
-      setIsLoading(false);
-    }
-  };
-
-  const handleRegister = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (isSubmittingRef.current) return;
-    setError(null);
-    setSuccessMsg(null);
-
-    if (!USERNAME_REGEX.test(username) || username.length < 3 || username.length > 25) {
-      setError('Username must start with @, contain only letters/numbers/underscores, and be 3 to 25 characters long.');
-      return;
-    }
-    if (usernameCheck.status === 'unavailable' && usernameCheck.checkedFor === username) {
-      setError(usernameCheck.message || 'That @username is already taken. Choose another one.');
-      return;
-    }
-    if (!signupPwdStatus.valid) {
-      setError(signupPwdStatus.error || 'Password does not meet security requirements.');
-      return;
-    }
-    if (!acceptTerms) {
-      setError('Please accept the Terms of Service and Community Guidelines (17+/18+) to create an account.');
-      return;
-    }
-
-    if (!regIdempotencyKeyRef.current) {
-      regIdempotencyKeyRef.current = `reg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-    }
-
-    isSubmittingRef.current = true;
-    setIsLoading(true);
-    try {
-      const challenge = await api.getBotChallenge();
-      const solution = await solvePowChallenge(challenge.nonce, challenge.difficulty);
-
-      const res = await api.register({
-        username,
-        password,
-        acceptTerms: true,
-        idempotencyKey: regIdempotencyKeyRef.current,
-        botChallengeId: challenge.challengeId,
-        botChallengeNonce: challenge.nonce,
-        botChallengeSolution: solution,
-        honeypot,
-      });
-
-      try {
-        window.localStorage.setItem(REMEMBERED_USERNAME_KEY, res.profile?.handle || username);
-      } catch {
-        // ignore storage errors
-      }
-      setPassword('');
-      setPendingProfile(res.profile);
-      setIssuedRecoveryCodes(Array.isArray(res.recoveryCodes) ? res.recoveryCodes : []);
-      setCopiedCodes(false);
-      setSavedCodesConfirmed(false);
-      setSuccessMsg(`Account created for ${res.profile.handle}! Save these 10 single-use recovery codes now.`);
-      setMode('recoveryCodes');
-      triggerHaptic('success');
-    } catch (err: any) {
-      triggerHaptic('error');
-      setError(err.message || 'Registration failed.');
     } finally {
       isSubmittingRef.current = false;
       setIsLoading(false);
@@ -351,9 +213,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     if (!savedCodesConfirmed) return;
     if (pendingProfile) {
       onAuthSuccess(pendingProfile, `Welcome to Schoolbackdoor, ${pendingProfile.handle}!`);
+      setIssuedRecoveryCodes([]);
+      return;
     }
     setIssuedRecoveryCodes([]);
-    onClose();
+    setSuccessMsg('Admin password set. Sign in with your new password to continue.');
+    setMode('login');
   };
 
   const handleRecoveryReset = async (e: React.FormEvent) => {
@@ -434,8 +299,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  const handleClaimFirstRunAdmin = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleClaimFirstRunAdmin = async () => {
     if (isSubmittingRef.current) return;
     setError(null);
     setSuccessMsg(null);
@@ -452,7 +316,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setAdminSetupPassword('');
       setAdminNeedsSetup(false);
       setShowAdminSetupForm(false);
-      setPendingProfile(res.profile);
+      setPendingProfile(res.profile || null);
       setIssuedRecoveryCodes(Array.isArray(res.recoveryCodes) ? res.recoveryCodes : []);
       setCopiedCodes(false);
       setSavedCodesConfirmed(false);
@@ -469,12 +333,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   const modalTitle =
     mode === 'login'
-      ? 'Welcome Back'
-      : mode === 'register'
-      ? 'Create Account'
+      ? 'Staff Sign In'
       : mode === 'recoveryCodes'
       ? 'Save Your Recovery Codes'
-      : 'Recover Account Password';
+      : 'Reset Account Password';
 
   return (
     <GlassModal
@@ -482,7 +344,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       onClose={mode === 'recoveryCodes' && !savedCodesConfirmed ? () => {} : onClose}
       maxWidthClass="max-w-md"
       title={modalTitle}
-      subtitle="Schoolbackdoor · Independent Student Social Platform"
+      subtitle="Schoolbackdoor · Admin & Moderator Access"
     >
       <div className="p-4 md:p-5 space-y-3">
         <div className="flex flex-col items-center text-center">
@@ -494,32 +356,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </div>
           <p className="text-xs text-[#635B52] dark:text-[#A89F95]">
             {mode === 'login'
-              ? 'Sign in with your @username and password'
-              : mode === 'register'
-              ? 'Pick a @username and strong password — no email or phone needed'
+              ? 'Admin and Moderator accounts sign in with @username and password.'
               : mode === 'recoveryCodes'
-              ? 'Shown ONCE — required if you ever forget your password'
-              : 'Reset your password with a recovery code or another signed-in device'}
+              ? 'Shown ONCE — save these codes for account recovery'
+              : 'Reset a legacy password with a recovery code or a signed-in device'}
           </p>
         </div>
-
-        {mode !== 'recoveryCodes' && (
-          <GlassTab
-            items={[
-              { id: 'login', label: 'Sign In', icon: <LogIn className="w-3.5 h-3.5" /> },
-              { id: 'register', label: 'Create Account', icon: <UserPlus className="w-3.5 h-3.5" /> },
-              { id: 'forgot', label: 'Recovery', icon: <KeyRound className="w-3.5 h-3.5" /> },
-            ]}
-            activeId={mode}
-            onChange={(next) => {
-              triggerHaptic('tap');
-              setMode(next as 'login' | 'register' | 'forgot');
-              setError(null);
-              setSuccessMsg(null);
-            }}
-            className="w-full justify-center"
-          />
-        )}
 
         {error && (
           <div
@@ -609,28 +451,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
             <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] bg-[#E8DDCC]/45 dark:bg-white/5 px-3.5 py-2.5 rounded-xl flex items-center gap-2 border border-transparent dark:border-white/8">
               <ShieldCheck className="w-3.5 h-3.5 text-[#9E4B68] dark:text-[#E5A4BA] shrink-0" />
-              <span>Private by design: zero email, phone number, or external verification required.</span>
+              <span>Staff access only. Member accounts use device identity and do not sign in here.</span>
             </div>
 
             <GlassButton type="submit" variant="pink" size="lg" disabled={isLoading} className="w-full">
               {isLoading ? 'Signing in...' : 'Sign In'}
             </GlassButton>
-
-            <div className="pt-1 flex items-center justify-center gap-1.5 text-xs text-[#635B52] dark:text-[#A89F95]">
-              <span>New to Schoolbackdoor?</span>
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('tap');
-                  setMode('register');
-                  setError(null);
-                  setSuccessMsg(null);
-                }}
-                className="font-semibold text-[#9E4B68] dark:text-[#E5A4BA] hover:underline cursor-pointer"
-              >
-                Create Account
-              </button>
-            </div>
 
             {adminNeedsSetup && (
               <div className="pt-2 border-t border-[#171613]/10 dark:border-white/10">
@@ -679,7 +505,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       variant="black"
                       size="sm"
                       disabled={isLoading}
-                      onClick={handleClaimFirstRunAdmin}
+                      onClick={() => void handleClaimFirstRunAdmin()}
                       className="w-full"
                     >
                       {isLoading ? 'Provisioning Admin...' : 'Set Admin Password & Generate Recovery Codes'}
@@ -688,119 +514,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 )}
               </div>
             )}
-          </form>
-        )}
-
-        {mode === 'register' && (
-          <form onSubmit={handleRegister} className="space-y-3">
-            {/* Hidden honeypot field for automated bot filtering */}
-            <div className="hidden" aria-hidden="true">
-              <label htmlFor="sb-contact-site">Website</label>
-              <input
-                id="sb-contact-site"
-                name="website"
-                type="text"
-                tabIndex={-1}
-                autoComplete="off"
-                value={honeypot}
-                onChange={(e) => setHoneypot(e.target.value)}
-              />
-            </div>
-
-            <div>
-              <GlassInput
-                label="Unique @Username (3-25 chars)"
-                type="text"
-                autoComplete="username"
-                required
-                maxLength={25}
-                value={username}
-                onChange={handleUsernameChange}
-                placeholder="@ade_student"
-                leftIcon={<User className="w-4 h-4" />}
-                className="font-mono"
-              />
-              {usernameCheck.status !== 'idle' && (
-                <div
-                  className={`mt-1.5 px-1 text-[11px] flex items-center gap-1.5 ${
-                    usernameCheck.status === 'available'
-                      ? 'text-[#171613] dark:text-[#E5A4BA] font-medium'
-                      : usernameCheck.status === 'unavailable'
-                      ? 'text-[#9E4B68] dark:text-[#E5A4BA] font-medium'
-                      : 'text-[#635B52] dark:text-[#A89F95]'
-                  }`}
-                >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                      usernameCheck.status === 'available'
-                        ? 'bg-[#171613] dark:bg-[#E5A4BA]'
-                        : usernameCheck.status === 'unavailable'
-                        ? 'bg-[#9E4B68]'
-                        : 'bg-[#635B52]/50'
-                    }`}
-                  />
-                  <span>
-                    {usernameCheck.status === 'checking'
-                      ? 'Checking availability...'
-                      : usernameCheck.message}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            <GlassPasswordInput
-              label="Strong Password"
-              autoComplete="new-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="10+ chars: A-Z, a-z, 0-9, symbol"
-              visible={showPassword}
-              onVisibleChange={setShowPassword}
-              showStrengthFeedback
-              strengthUsername={username}
-            />
-
-            <label className="flex items-start gap-2.5 p-3 rounded-xl glass-subtle border border-[#171613]/10 dark:border-white/10 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={acceptTerms}
-                onChange={(e) => setAcceptTerms(e.target.checked)}
-                required
-                className="mt-0.5 w-4 h-4 accent-[#D98BA5] shrink-0 cursor-pointer"
-              />
-              <span className="text-[11px] text-[#171613]/85 dark:text-[#F5EFE3]/85 leading-relaxed">
-                I confirm I am at least <strong>17+ / 18+</strong> years old and agree to the{' '}
-                <a
-                  href="/terms"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-semibold underline text-[#9E4B68] dark:text-[#E5A4BA]"
-                >
-                  Terms &amp; Community Guidelines
-                </a>{' '}
-                and{' '}
-                <a
-                  href="/privacy"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-semibold underline text-[#9E4B68] dark:text-[#E5A4BA]"
-                >
-                  Privacy Policy
-                </a>{' '}
-                (zero tolerance for harassment, doxxing, or abusive content).
-              </span>
-            </label>
-
-            <GlassButton
-              type="submit"
-              variant="pink"
-              size="lg"
-              disabled={isLoading || !acceptTerms}
-              className="w-full mt-1"
-            >
-              {isLoading ? 'Securing & Creating Account...' : 'Create Free Account'}
-            </GlassButton>
           </form>
         )}
 
@@ -837,7 +550,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 variant="black"
                 size="sm"
                 onClick={() => {
-                  downloadRecoveryCodesTxt(pendingProfile?.handle || username, issuedRecoveryCodes);
+                  downloadRecoveryCodesTxt(pendingProfile?.handle || loginUsername || '@staff', issuedRecoveryCodes);
                   triggerHaptic('success');
                 }}
               >
@@ -866,13 +579,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               onClick={handleFinishRecoveryCodes}
               className="w-full"
             >
-              Continue to Schoolbackdoor
+              Continue
             </GlassButton>
           </div>
         )}
 
         {mode === 'forgot' && (
           <div className="space-y-3.5">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('tap');
+                setMode('login');
+                setError(null);
+                setSuccessMsg(null);
+              }}
+              className="text-[11px] font-semibold text-[#171613] dark:text-[#F5EFE3] hover:text-[#9E4B68] dark:hover:text-[#E5A4BA] transition-colors cursor-pointer"
+            >
+              Back to staff sign in
+            </button>
+
             <div className="grid grid-cols-2 gap-2 p-1 rounded-xl glass-subtle border border-[#171613]/10 dark:border-white/10">
               <button
                 type="button"
@@ -960,7 +686,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             ) : (
               <form onSubmit={handleDeviceCodeReset} className="space-y-3">
                 <p className="text-xs text-[#635B52] dark:text-[#A89F95] leading-relaxed">
-                  Still signed in on your phone or laptop? Open <strong>Settings → Security &amp; Devices</strong> there to create a <strong>10-minute reset code</strong>, then enter it here.
+                  Still signed in on your phone or laptop? Open <strong>Settings → Security &amp; Recovery</strong> there to create a <strong>10-minute reset code</strong>, then enter it here.
                 </p>
 
                 <GlassInput

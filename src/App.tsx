@@ -9,8 +9,6 @@ import { DesktopSidebar } from './components/layout/DesktopSidebar';
 import { MobileBottomNav } from './components/layout/MobileBottomNav';
 import { MobileTopBar } from './components/layout/MobileTopBar';
 import { HomePage } from './pages/HomePage';
-import { WelcomeScreen } from './components/auth/WelcomeScreen';
-import { AuthModal } from './components/auth/AuthModal';
 import { AppErrorBoundary } from './components/common/AppErrorBoundary';
 import { FeedSkeleton } from './components/common/Skeletons';
 import { GlassButton, GlassCard, GlassNotification } from './components/glass';
@@ -180,7 +178,12 @@ const TabFallback = () => (
   </div>
 );
 
-export default function App() {
+interface AppProps {
+  staffMode?: boolean;
+  onStaffLoggedOut?: () => void;
+}
+
+export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = {}) {
   const initialRoute = useRef<RouteState | null>(null);
   if (!initialRoute.current) {
     initialRoute.current = parseUrlRouteState();
@@ -231,21 +234,12 @@ export default function App() {
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig | null>(null);
 
   const [hasLoadedSession, setHasLoadedSession] = useState(false);
-  const [dismissedWelcome, setDismissedWelcome] = useState(
-    Boolean(
-      initialRoute.current.postId ||
-        initialRoute.current.tab !== 'home' ||
-        initialRoute.current.viewingUserId
-    )
-  );
 
   const [isComposeOpen, setIsComposeOpen] = useState(false);
   const [composeInitialLocation, setComposeInitialLocation] = useState<CampusLocation | null>(null);
   const [toastState, setToastState] = useState<{ message: string; tone: ToastTone } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
   const [latestAdminReport, setLatestAdminReport] = useState<AdminReport | null>(null);
   const [settingsRequestedSection, setSettingsRequestedSection] = useState<SettingsSectionTab | null>(null);
   const [needsRecoveryCodeSetup, setNeedsRecoveryCodeSetup] = useState(false);
@@ -857,7 +851,7 @@ export default function App() {
     };
   }, [profile.userId]);
 
-  // Check if an existing/legacy account has never generated single-use recovery codes
+  // Nudge the member to save recovery codes when the account has none to use.
   useEffect(() => {
     if (!profile.userId) {
       setNeedsRecoveryCodeSetup(false);
@@ -866,7 +860,7 @@ export default function App() {
     }
     let active = true;
     try {
-      const dismissed = sessionStorage.getItem(`sb_dismiss_rc_prompt:${profile.userId}`) === '1';
+      const dismissed = localStorage.getItem(`sb_dismiss_rc_prompt:${profile.userId}`) === '1';
       setDismissedRecoveryBanner(dismissed);
     } catch {
       setDismissedRecoveryBanner(false);
@@ -875,7 +869,7 @@ export default function App() {
       .getRecoveryCodeStatus()
       .then((status) => {
         if (!active || !status) return;
-        const missing = Boolean(status.needsInitialSetup || (!status.generatedAt && status.remainingCount === 0));
+        const missing = Boolean(status.needsInitialSetup || status.remainingCount === 0 || !status.generatedAt);
         setNeedsRecoveryCodeSetup(missing);
       })
       .catch(() => {
@@ -886,12 +880,10 @@ export default function App() {
     };
   }, [profile.userId]);
 
-  const handleOpenAuth = useCallback((mode: 'login' | 'register' = 'login') => {
-    setAuthModalMode(mode);
-    setIsAuthModalOpen(true);
+  const handleOpenAuth = useCallback((_mode?: 'login' | 'register') => {
+    // Ordinary password sign-in is retired. Staff sign in at /staff.
   }, []);
 
-  const handleCloseAuth = useCallback(() => setIsAuthModalOpen(false), []);
   const handleSelectTab = useCallback(
     (tab: NavigationTab) => navigate({ tab, clearPost: tab !== 'home' }),
     [navigate]
@@ -996,35 +988,11 @@ export default function App() {
     [showToast]
   );
 
-  const handleAuthSuccess = async (newProfile: StudentProfile, message?: string) => {
-    if (newProfile.userId) {
-      try {
-        sessionStorage.removeItem(`sb_dismiss_rc_prompt:${newProfile.userId}`);
-      } catch {
-        // Ignore storage errors
-      }
-      setDismissedRecoveryBanner(false);
-    }
-    setProfile(newProfile);
-    setDismissedWelcome(true);
-    const targetTab: NavigationTab =
-      newProfile.role === 'admin'
-        ? 'admin'
-        : newProfile.role === 'moderator'
-        ? 'mod'
-        : 'home';
-    navigate({ tab: targetTab, clearPost: true, replace: true });
-    showToast(message || `Authenticated as ${newProfile.handle}`, 'success');
-    await loadData(feedFilter, feedCategory, feedLocation);
-    const presence = await api.sendPresenceHeartbeat();
-    if (presence) setOnlinePresence(presence);
-  };
-
   const handleLogout = async () => {
     try {
       if (profile.userId) {
         try {
-          sessionStorage.removeItem(`sb_dismiss_rc_prompt:${profile.userId}`);
+          localStorage.removeItem(`sb_dismiss_rc_prompt:${profile.userId}`);
         } catch {
           // Ignore storage errors
         }
@@ -1036,20 +1004,15 @@ export default function App() {
       setConversations([]);
       setFeedCategory('for_you');
       setFeedLocation('all');
-      navigate({
-        tab: 'home',
-        viewingUserId: null,
-        communityId: null,
-        chatId: null,
-        clearPost: true,
-        replace: true,
-      });
-      setDismissedWelcome(false);
-      showToast('Signed out of Schoolbackdoor');
-      await loadData('all', 'for_you', 'all');
+      if (staffMode) {
+        onStaffLoggedOut?.();
+        return;
+      }
+      window.location.replace('/');
     } catch (e) {
       console.error('Logout error:', e);
       showToast('Signed out');
+      if (staffMode) onStaffLoggedOut?.();
     }
   };
 
@@ -1774,20 +1737,38 @@ export default function App() {
     await api.markAllNotificationsAsRead();
   }, []);
 
-  const handleProfileUpdated = useCallback(async (updated: StudentProfile) => {
-    setProfile(updated);
-    const presence = await api.getOnlinePresence();
-    if (presence) setOnlinePresence(presence);
-  }, []);
+  const handleProfileUpdated = useCallback(
+    async (updated: StudentProfile) => {
+      const handleChanged = Boolean(profile.userId && profile.handle !== updated.handle);
+      setProfile(updated);
+      if (handleChanged) {
+        setPosts((postsPrev) =>
+          postsPrev.map((post) => {
+            if (post.authorId !== updated.userId) return post;
+            return {
+              ...post,
+              authorHandle: updated.handle,
+              comments: post.comments?.map((comment) =>
+                comment.authorId === updated.userId
+                  ? { ...comment, authorHandle: updated.handle }
+                  : comment
+              ),
+            };
+          })
+        );
+      }
+      const presence = await api.getOnlinePresence();
+      if (presence) setOnlinePresence(presence);
+    },
+    [profile.userId, profile.handle]
+  );
 
   const handleViewUserProfile = useCallback(
     (uid: string) => navigate({ viewingUserId: uid }),
     [navigate]
   );
   const handleNotifyDefault = useCallback((msg: string) => showToast(msg), [showToast]);
-  const handleRequireAuthLogin = useCallback(() => handleOpenAuth('login'), [handleOpenAuth]);
-  const handleOpenAuthRegister = useCallback(() => handleOpenAuth('register'), [handleOpenAuth]);
-  const handleBrowsePublicFeed = useCallback(() => setDismissedWelcome(true), []);
+  const handleRequireAuthLogin = useCallback(() => {}, []);
   const handlePinLandmarkToDispatch = useCallback(
     (landmark: CampusLocation) => {
       handleOpenCompose(landmark);
@@ -1846,7 +1827,7 @@ export default function App() {
   const handleRecoveryStatusChanged = useCallback(
     (status: { needsInitialSetup?: boolean; generatedAt?: string | null; remainingCount: number }) => {
       const missing = Boolean(
-        status.needsInitialSetup || (!status.generatedAt && status.remainingCount === 0)
+        status.needsInitialSetup || status.remainingCount === 0 || !status.generatedAt
       );
       setNeedsRecoveryCodeSetup(missing);
     },
@@ -1859,8 +1840,7 @@ export default function App() {
   );
   const handleRequireAuthFromProfile = useCallback(() => {
     navigate({ viewingUserId: null });
-    handleOpenAuth('login');
-  }, [handleOpenAuth, navigate]);
+  }, [navigate]);
   const handleDismissToast = useCallback(() => setToastState(null), []);
 
   const handleNotificationDeepLink = useCallback(
@@ -1922,23 +1902,10 @@ export default function App() {
     ((isGlobalMaintenance && currentTab !== 'settings' && currentTab !== 'policies') ||
       Boolean(activeFeatureConfig && (!activeFeatureConfig.enabled || activeFeatureConfig.maintenanceMode)));
 
-  const showWelcomeGate = hasLoadedSession && !profile.userId && !dismissedWelcome;
-
   return (
     <AppErrorBoundary>
     <SavedLocationsProvider userId={profile.userId} onNotify={handleNotifyDefault}>
     <div className="min-h-dvh overflow-x-clip sb-liquid-canvas text-[#171613] dark:text-[#F5EFE3] flex flex-col md:flex-row antialiased">
-      {showWelcomeGate ? (
-        <div className="w-full">
-          <WelcomeScreen
-            onGetStarted={handleOpenAuthRegister}
-            onSignIn={handleRequireAuthLogin}
-            onBrowsePublicFeed={handleBrowsePublicFeed}
-            onlineMessage={onlinePresence.message}
-          />
-        </div>
-      ) : (
-        <>
           <a
             href="#main-content"
             className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2 focus:rounded-xl focus:bg-[#171613] focus:text-[#F5EFE3] focus:text-xs focus:font-semibold focus:shadow-lg"
@@ -1950,7 +1917,6 @@ export default function App() {
             onSelectTab={handleSelectTab}
             onOpenSettings={handleSelectSettings}
             profile={profile}
-            onOpenAuth={handleOpenAuth}
           />
 
           <DesktopSidebar
@@ -1962,7 +1928,6 @@ export default function App() {
             unreadNoticesCount={unreadNoticesCount}
             onlinePresence={onlinePresence}
             platformConfig={platformConfig}
-            onOpenAuth={handleOpenAuth}
             onLogout={handleLogout}
           />
 
@@ -2001,9 +1966,9 @@ export default function App() {
             {profile.userId && needsRecoveryCodeSetup && !dismissedRecoveryBanner && (
               <div className="bg-[#FFFCF7]/90 dark:bg-[#23211C]/95 text-[#171613] dark:text-[#F5EFE3] px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2.5 border-b border-[#D98BA5]/55">
                 <div className="min-w-0 flex-1">
-                  <span className="font-semibold">Set up your single-use recovery codes:</span>{' '}
+                  <span className="font-semibold">Save your recovery codes:</span>{' '}
                   <span className="text-[#635B52] dark:text-[#A89F95]">
-                    This account doesn&apos;t have recovery codes yet. Generate 10 one-time codes so you can reset a forgotten password without email or SMS.
+                    If you lose this device and have no recovery code, you will lose your account. Create 10 one-time codes and keep them somewhere safe.
                   </span>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -2016,7 +1981,7 @@ export default function App() {
                       navigate({ tab: 'settings', clearPost: true });
                     }}
                   >
-                    Generate Recovery Codes
+                    Save recovery codes
                   </GlassButton>
                   <button
                     type="button"
@@ -2024,7 +1989,7 @@ export default function App() {
                       setDismissedRecoveryBanner(true);
                       if (profile.userId) {
                         try {
-                          sessionStorage.setItem(`sb_dismiss_rc_prompt:${profile.userId}`, '1');
+                          localStorage.setItem(`sb_dismiss_rc_prompt:${profile.userId}`, '1');
                         } catch {
                           // Ignore storage errors
                         }
@@ -2032,7 +1997,7 @@ export default function App() {
                     }}
                     className="px-2 py-1 text-[11px] font-semibold text-[#635B52] dark:text-[#A89F95] hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer"
                   >
-                    Later
+                    Dismiss
                   </button>
                 </div>
               </div>
@@ -2174,7 +2139,6 @@ export default function App() {
                       onVotePoll={handleVotePoll}
                       onSharePostTracked={handleSharePostTracked}
                       onViewUserProfile={handleViewUserProfile}
-                      onOpenAuth={handleOpenAuth}
                       onNavigateToCommunity={handleSelectCommunity}
                       onNavigateToPost={handleNavigateToPost}
                       onNotify={handleNotifyDefault}
@@ -2187,7 +2151,6 @@ export default function App() {
                     <SettingsPage
                       profile={profile}
                       onProfileUpdated={handleProfileUpdated}
-                      onOpenAuth={handleOpenAuth}
                       onLogout={handleLogout}
                       onNavigateToTab={handleSelectTab}
                       requestedSection={settingsRequestedSection}
@@ -2232,10 +2195,8 @@ export default function App() {
             platformConfig={platformConfig}
             isAdmin={isAdminUser}
           />
-        </>
-      )}
 
-      {/* Lazy Modals (Mounted on both Welcome & App views) */}
+      {/* Lazy Modals */}
       <Suspense fallback={null}>
         {isComposeOpen && (
           <ComposeModal
@@ -2263,15 +2224,6 @@ export default function App() {
           />
         )}
       </Suspense>
-
-      {isAuthModalOpen && (
-        <AuthModal
-          isOpen={isAuthModalOpen}
-          onClose={handleCloseAuth}
-          onAuthSuccess={handleAuthSuccess}
-          initialMode={authModalMode}
-        />
-      )}
 
       <GlassNotification
         message={toastState?.message || null}

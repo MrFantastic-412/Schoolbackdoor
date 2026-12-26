@@ -202,7 +202,7 @@ const MessageBubble: React.FC<MessageBubbleProps> = memo(
           <button
             type="button"
             disabled={isDirectChat || !msg.senderId || !onViewUserProfile}
-            onClick={() => !isDirectChat && msg.senderId && onViewUserProfile?.(msg.senderId)}
+            onClick={() => !isDirectChat && msg.senderId && onViewUserProfile?.(msg.senderHandle || msg.senderId)}
             className={`inline-flex items-center gap-1.5 text-[11px] font-medium text-[#635B52] dark:text-[#A89F95] mb-1 px-0.5 ${
               !isDirectChat && msg.senderId && onViewUserProfile
                 ? 'hover:text-[#171613] dark:hover:text-[#F5EFE3] cursor-pointer'

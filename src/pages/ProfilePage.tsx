@@ -49,7 +49,6 @@ interface ProfilePageProps {
   onVotePoll?: (postId: string, optionId: string) => void;
   onSharePostTracked?: (postId: string) => void;
   onViewUserProfile?: (userId: string) => void;
-  onOpenAuth?: (mode?: 'login' | 'register') => void;
   onNavigateToCommunity?: (communityId: string) => void;
   onNavigateToPost?: (postId: string) => void;
   onNavigateToSettings: () => void;
@@ -67,7 +66,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   onVotePoll,
   onSharePostTracked,
   onViewUserProfile,
-  onOpenAuth,
   onNavigateToCommunity,
   onNavigateToPost,
   onNavigateToSettings,
@@ -233,24 +231,15 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             {/* Centered Overlapping Circular Avatar */}
             <div className="flex flex-col items-center text-center -mt-12 relative z-10">
               <div className="relative">
-                {profile.avatarUrl ? (
-                  <UserAvatar
-                    name={profile.name}
-                    initials={profile.avatarInitials}
-                    bg={profile.avatarBg}
-                    avatarUrl={profile.avatarUrl}
-                    avatarThumbUrl={profile.avatarThumbUrl}
-                    size="2xl"
-                    className="border-4 border-[#FFFCF7] dark:border-[#181714] shadow-[0_12px_28px_-8px_rgba(23,22,19,0.35)]"
-                  />
-                ) : (
-                  <div className="w-24 h-24 rounded-full bg-[#171613] text-[#F5EFE3] dark:bg-[#F5EFE3] dark:text-[#171613] flex flex-col items-center justify-center font-serif font-bold text-2xl shrink-0 border-4 border-[#FFFCF7] dark:border-[#181714] shadow-[0_12px_28px_-8px_rgba(23,22,19,0.35)]">
-                    <span>{profile.avatarInitials || 'SB'}</span>
-                    <span className="text-[9px] font-mono font-normal tracking-wider text-[#D98BA5] dark:text-[#9E4B68]">
-                      {profile.matricNumber ? profile.matricNumber.split('/')[0] : 'MEMBER'}
-                    </span>
-                  </div>
-                )}
+                <UserAvatar
+                  name={profile.name}
+                  initials={profile.avatarInitials || profile.name.slice(0, 2)}
+                  bg={profile.avatarBg}
+                  avatarUrl={profile.avatarUrl}
+                  avatarThumbUrl={profile.avatarThumbUrl}
+                  size="2xl"
+                  className="border-4 border-[#FFFCF7] dark:border-[#181714] shadow-[0_12px_28px_-8px_rgba(23,22,19,0.35)]"
+                />
                 {profile.userId && (
                   <button
                     type="button"
@@ -319,16 +308,10 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                 <GlassButton
                   variant="pink"
                   size="md"
-                  onClick={() => {
-                    if (!profile.userId) {
-                      onOpenAuth?.('login');
-                      return;
-                    }
-                    setIsEditModalOpen(true);
-                  }}
+                  onClick={() => setIsEditModalOpen(true)}
                   className="flex-1"
                 >
-                  {profile.userId ? 'Edit Profile' : 'Sign In to Edit'}
+                  Edit Profile
                 </GlassButton>
                 <button
                   type="button"

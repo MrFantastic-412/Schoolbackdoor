@@ -50,7 +50,7 @@ export const MentionText: React.FC<MentionTextProps> = ({
             onClick={(e) => {
               e.stopPropagation();
               triggerHaptic('tap');
-              onMentionClick(seg.mention.userId);
+              onMentionClick(seg.mention.handle || seg.mention.userId);
             }}
             title={`View ${seg.mention.name}'s profile (${seg.mention.handle})`}
             aria-label={`View profile for ${seg.mention.name} ${seg.mention.handle}`}

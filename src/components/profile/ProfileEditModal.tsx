@@ -37,6 +37,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
   const [activeTab, setActiveTab] = useState<'details' | 'privacy' | 'blocked'>('details');
 
   const [name, setName] = useState(profile.name || '');
+  const [handle, setHandle] = useState(profile.handle || '');
   const [bio, setBio] = useState(profile.bio || '');
   const [department, setDepartment] = useState(profile.department || '');
   const [level, setLevel] = useState(profile.level || '');
@@ -64,6 +65,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setName(profile.name || '');
+      setHandle(profile.handle || '');
       setBio(profile.bio || '');
       setDepartment(profile.department || '');
       setLevel(profile.level || '');
@@ -119,6 +121,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
     try {
       const updated = await api.updateProfile({
         name: name.trim(),
+        handle: handle.trim(),
         bio: bio.trim(),
         department: department.trim(),
         level: level.trim(),
@@ -282,30 +285,46 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
               </div>
               <div className="grid grid-cols-2 gap-2 text-[#635B52] dark:text-[#A89F95] text-xs pt-1.5 border-t border-[#171613]/10 dark:border-white/10">
                 <div>
-                  <span className="text-[#635B52] dark:text-[#A89F95] block text-[10px]">Username Handle</span>
+                  <span className="text-[#635B52] dark:text-[#A89F95] block text-[10px]">Current Handle</span>
                   <span className="font-mono font-semibold text-[#171613] dark:text-[#F5EFE3]">
                     {profile.handle}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[#635B52] dark:text-[#A89F95] block text-[10px]">Account Security</span>
+                  <span className="text-[#635B52] dark:text-[#A89F95] block text-[10px] mt-0.5">Account Security</span>
                   <span className="font-mono font-semibold text-[#171613] dark:text-[#F5EFE3] truncate block">
-                    Argon2id + Recovery Codes
+                    Device key + Recovery Codes
                   </span>
                 </div>
               </div>
               <p className="text-[10px] text-[#635B52] dark:text-[#A89F95] mt-0.5">
-                Unique @usernames are locked for identity integrity. Manage passwords and recovery codes in Settings.
+                Mentions, search and profile links use your handle. Manage recovery codes and trusted devices in Settings.
               </p>
             </div>
 
-            <GlassInput
-              label="Display Name"
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <GlassInput
+                label="Display Name"
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+              <GlassInput
+                label="Handle"
+                type="text"
+                required
+                value={handle}
+                onChange={(e) => setHandle(e.target.value)}
+                placeholder="@yourhandle"
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
+              />
+            </div>
+            <p className="text-[10px] text-[#635B52] dark:text-[#A89F95] -mt-2">
+              Use 2 to 24 letters, numbers or underscores. People can find and mention you with this handle.
+            </p>
 
             <div>
               <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#635B52] dark:text-[#A89F95] mb-1.5">

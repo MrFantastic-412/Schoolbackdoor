@@ -1254,7 +1254,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                             <button
                               type="button"
                               disabled={!post.authorId || post.isAnonymous || !onViewUserProfile}
-                              onClick={() => post.authorId && !post.isAnonymous && onViewUserProfile?.(post.authorId)}
+                              onClick={() => post.authorId && !post.isAnonymous && onViewUserProfile?.(post.authorHandle || post.authorId)}
                               className={`rounded-full shrink-0 ${
                                 post.authorId && !post.isAnonymous && onViewUserProfile ? 'cursor-pointer hover:ring-2 hover:ring-[#D98BA5]/60' : ''
                               }`}
@@ -1273,7 +1273,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                               <button
                                 type="button"
                                 disabled={!post.authorId || post.isAnonymous || !onViewUserProfile}
-                                onClick={() => post.authorId && !post.isAnonymous && onViewUserProfile?.(post.authorId)}
+                                onClick={() => post.authorId && !post.isAnonymous && onViewUserProfile?.(post.authorHandle || post.authorId)}
                                 className={`font-semibold text-[#171613] dark:text-[#F5EFE3] flex items-center gap-1 text-left ${
                                   post.authorId && !post.isAnonymous && onViewUserProfile ? 'hover:text-[#9E4B68] dark:hover:text-[#E5A4BA] cursor-pointer' : ''
                                 }`}
@@ -1541,7 +1541,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                                               onClick={() =>
                                                 comment.authorId &&
                                                 comment.authorId !== 'anonymous' &&
-                                                onViewUserProfile?.(comment.authorId)
+                                                onViewUserProfile?.(comment.authorHandle || comment.authorId)
                                               }
                                               className="font-semibold text-[#171613] dark:text-[#F5EFE3] text-[11px] text-left cursor-pointer hover:text-[#9E4B68]"
                                             >
@@ -2036,7 +2036,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                     <button
                       type="button"
                       disabled={!onViewUserProfile}
-                      onClick={() => onViewUserProfile?.(member.userId)}
+                      onClick={() => onViewUserProfile?.(member.handle || member.userId)}
                       className={`flex items-center gap-3 min-w-0 text-left ${onViewUserProfile ? 'cursor-pointer group' : ''}`}
                     >
                       <UserAvatar

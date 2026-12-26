@@ -1,5 +1,17 @@
-import {createRoot} from 'react-dom/client';
+import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
+import { IdentityGate } from './identity/IdentityGate.tsx';
+import { StaffAuthPage } from './pages/StaffAuthPage.tsx';
 import './index.css';
 
-createRoot(document.getElementById('root')!).render(<App />);
+const isStaffRoute = window.location.pathname.replace(/\/+$/, '') === '/staff';
+
+createRoot(document.getElementById('root')!).render(
+  isStaffRoute ? (
+    <StaffAuthPage />
+  ) : (
+    <IdentityGate>
+      <App />
+    </IdentityGate>
+  )
+);

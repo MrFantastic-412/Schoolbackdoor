@@ -278,7 +278,13 @@ export const mentionService = {
       const actor = db
         .prepare('SELECT name, handle FROM user_profiles WHERE user_id = ?')
         .get(input.actorId) as { name?: string; handle?: string } | undefined;
-      actorDisplayName = actor?.name ? `${actor.name}` : 'A student';
+      const actorHandle = String(actor?.handle || '').trim();
+      const handleLabel = actorHandle ? (actorHandle.startsWith('@') ? actorHandle : `@${actorHandle}`) : '';
+      actorDisplayName = actor?.name
+        ? handleLabel
+          ? `${actor.name} (${handleLabel})`
+          : actor.name
+        : 'A student';
     }
 
     const snippet = formatMentionSnippet(input.text, 75);
@@ -352,7 +358,7 @@ export const mentionService = {
           .prepare(
             `
             SELECT
-              up.user_id, up.name, up.handle, up.department, up.level,
+              up.id as profile_id, up.user_id, up.name, up.handle, up.department, up.level,
               up.avatar_initials, up.avatar_bg, up.avatar_url, up.avatar_thumb_url, up.verified,
               CASE WHEN LOWER(up.handle) LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END as prefix_rank
             FROM chat_participants cp
@@ -390,6 +396,8 @@ export const mentionService = {
 
       return rows.map((r) => ({
         userId: r.user_id,
+        profileId: r.profile_id,
+        profileUrl: `/?user=${encodeURIComponent(r.profile_id)}`,
         name: r.name,
         handle: r.handle,
         department: r.department,
@@ -417,7 +425,7 @@ export const mentionService = {
           .prepare(
             `
             SELECT
-              up.user_id, up.name, up.handle, up.department, up.level,
+              up.id as profile_id, up.user_id, up.name, up.handle, up.department, up.level,
               up.avatar_initials, up.avatar_bg, up.avatar_url, up.avatar_thumb_url, up.verified,
               CASE WHEN LOWER(up.handle) LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END as prefix_rank
             FROM community_memberships cm
@@ -455,6 +463,8 @@ export const mentionService = {
 
       return rows.map((r) => ({
         userId: r.user_id,
+        profileId: r.profile_id,
+        profileUrl: `/?user=${encodeURIComponent(r.profile_id)}`,
         name: r.name,
         handle: r.handle,
         department: r.department,
@@ -474,7 +484,7 @@ export const mentionService = {
         .prepare(
           `
           SELECT
-            up.user_id, up.name, up.handle, up.department, up.level,
+            up.id as profile_id, up.user_id, up.name, up.handle, up.department, up.level,
             up.avatar_initials, up.avatar_bg, up.avatar_url, up.avatar_thumb_url, up.verified,
             CASE WHEN uc.id IS NOT NULL THEN 1 ELSE 0 END as is_connected,
             CASE WHEN ? != '' AND cm.id IS NOT NULL THEN 0 ELSE 1 END as comm_rank,
@@ -518,6 +528,8 @@ export const mentionService = {
 
     return rows.map((r) => ({
       userId: r.user_id,
+      profileId: r.profile_id,
+      profileUrl: `/?user=${encodeURIComponent(r.profile_id)}`,
       name: r.name,
       handle: r.handle,
       department: r.department,

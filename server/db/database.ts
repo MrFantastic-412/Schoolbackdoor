@@ -162,10 +162,8 @@ export function initDatabase() {
 
     db.exec(schemaSql);
 
-    safeAddColumn('users', 'phone_number TEXT');
     safeAddColumn('users', 'username TEXT');
     safeAddColumn('users', 'is_verified INTEGER DEFAULT 0');
-    safeAddColumn('users', 'verification_code TEXT');
     safeAddColumn('users', 'suspension_reason TEXT');
     safeAddColumn('users', 'suspended_until DATETIME');
     safeAddColumn('users', 'suspended_by TEXT');
@@ -895,19 +893,6 @@ export function initDatabase() {
         UNIQUE(user_id, dedupe_key)
       );
 
-      CREATE TABLE IF NOT EXISTS email_verifications (
-        id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL,
-        email TEXT NOT NULL,
-        code_hash TEXT NOT NULL,
-        token_hash TEXT UNIQUE NOT NULL,
-        expires_at DATETIME NOT NULL,
-        used_at DATETIME,
-        failed_attempts INTEGER NOT NULL DEFAULT 0,
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-      );
-
       CREATE TABLE IF NOT EXISTS registration_idempotency (
         idempotency_key TEXT PRIMARY KEY,
         user_id TEXT NOT NULL,
@@ -1010,9 +995,6 @@ export function initDatabase() {
       'CREATE INDEX IF NOT EXISTS idx_saved_locations_user_used ON saved_locations(user_id, COALESCE(last_used_at, updated_at) DESC);',
       'CREATE INDEX IF NOT EXISTS idx_loc_history_user_recent ON location_search_history(user_id, searched_at DESC);',
       'CREATE INDEX IF NOT EXISTS idx_login_attempts_ip_lookup ON login_attempts(ip_address, attempted_at);',
-      'CREATE INDEX IF NOT EXISTS idx_email_verif_user ON email_verifications(user_id, created_at DESC);',
-      'CREATE INDEX IF NOT EXISTS idx_email_verif_token ON email_verifications(token_hash);',
-      'CREATE INDEX IF NOT EXISTS idx_email_verif_code ON email_verifications(user_id, code_hash);',
       'CREATE INDEX IF NOT EXISTS idx_password_resets_code ON password_resets(reset_code, is_used);',
       'CREATE INDEX IF NOT EXISTS idx_password_resets_hash ON password_resets(reset_code_hash, is_used);',
       'CREATE INDEX IF NOT EXISTS idx_recovery_codes_active ON recovery_codes(user_id, used_at, invalidated_at);',
@@ -1093,6 +1075,9 @@ export function initDatabase() {
       }
     }
 
+    // Ensure Stage 11 identity core tables/columns exist on fresh and existing databases
+    ensureStage11IdentitySchema();
+
     // Ensure the single Admin account uses THEBACKDOOR identity and hashes password from server env secret when set
     syncTheBackdoorAdminIdentity();
     syncDefaultModeratorAccount();
@@ -1117,6 +1102,41 @@ export function initDatabase() {
 }
 
 export const UNCLAIMED_CREDENTIAL_SENTINEL = '!UNCLAIMED_SETUP_REQUIRED';
+
+/**
+ * Applies the additive Stage 11 identity migration once when it is not present yet.
+ * Existing rows are never rewritten by the migration file.
+ */
+function ensureStage11IdentitySchema() {
+  try {
+    const userCols = db.prepare('PRAGMA table_info(users)').all() as Array<{ name?: string }>;
+    if (userCols.some((c) => c.name === 'identity_state')) return;
+
+    const migrationCandidates = [
+      path.resolve(__dbDirname, 'migrations', 'stage11_identity_up.sql'),
+      path.resolve(process.cwd(), 'server', 'db', 'migrations', 'stage11_identity_up.sql'),
+      path.resolve('/var/task', 'server', 'db', 'migrations', 'stage11_identity_up.sql'),
+    ];
+    const migrationFile = migrationCandidates.find((candidate) => fs.existsSync(candidate));
+    if (!migrationFile) {
+      console.error('[Database] Stage 11 identity migration file not found.');
+      return;
+    }
+    db.exec(fs.readFileSync(migrationFile, 'utf8'));
+  } catch (err: any) {
+    try {
+      db.exec('ROLLBACK;');
+    } catch {
+      // ignore rollback if no transaction is open
+    }
+    try {
+      db.exec('PRAGMA foreign_keys = ON;');
+    } catch {
+      // ignore
+    }
+    console.error('[Database] Stage 11 identity schema init failed:', err?.message || err);
+  }
+}
 
 /**
  * Keeps the single Admin account ('u-admin') synced to username THEBACKDOOR (@THEBACKDOOR)
