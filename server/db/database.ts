@@ -159,6 +159,7 @@ export function initDatabase() {
     safeAddColumnIfTableExists('password_resets', 'reset_code_hash TEXT');
     safeAddColumnIfTableExists('notifications', 'source_ref TEXT');
     safeAddColumnIfTableExists('reports', 'escalated_to_admin INTEGER DEFAULT 0');
+    safeAddColumnIfTableExists('messages', 'reply_to_message_id TEXT');
 
     db.exec(schemaSql);
 
@@ -520,6 +521,7 @@ export function initDatabase() {
     `);
 
     safeAddColumn('messages', 'client_id TEXT');
+    safeAddColumn('messages', 'reply_to_message_id TEXT');
     safeAddColumn('messages', 'updated_at DATETIME');
 
     safeAddColumn('reports', 'action_taken TEXT');
@@ -934,6 +936,19 @@ export function initDatabase() {
         locked_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         expires_at DATETIME NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS message_reactions (
+        id TEXT PRIMARY KEY,
+        message_id TEXT NOT NULL,
+        chat_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        emoji TEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE,
+        FOREIGN KEY (chat_id) REFERENCES chats(id) ON DELETE CASCADE,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+        UNIQUE(message_id, user_id, emoji)
+      );
     `);
 
     // Performance Indexes for Feed, Messaging, Expiry Sweeps, Activity Analytics & Presence
@@ -941,6 +956,9 @@ export function initDatabase() {
       'CREATE INDEX IF NOT EXISTS idx_messages_client_id ON messages(chat_id, client_id);',
       'CREATE INDEX IF NOT EXISTS idx_messages_chat_created ON messages(chat_id, created_at DESC);',
       'CREATE INDEX IF NOT EXISTS idx_messages_expiry ON messages(created_at);',
+      'CREATE INDEX IF NOT EXISTS idx_messages_reply_to ON messages(reply_to_message_id);',
+      'CREATE INDEX IF NOT EXISTS idx_message_reactions_msg ON message_reactions(message_id);',
+      'CREATE INDEX IF NOT EXISTS idx_message_reactions_chat ON message_reactions(chat_id, message_id);',
       'CREATE INDEX IF NOT EXISTS idx_posts_community ON posts(community_id);',
       'CREATE INDEX IF NOT EXISTS idx_posts_announcement ON posts(is_announcement);',
       'CREATE INDEX IF NOT EXISTS idx_posts_feed_order ON posts(is_hidden, is_announcement DESC, is_pinned DESC, created_at DESC);',

@@ -1,6 +1,14 @@
 function normalizeHttpOrigin(raw?: string): string {
-  const trimmed = String(raw || '').trim().replace(/\/+$/, '').replace(/\/api$/i, '');
-  return /^https?:\/\/[^/\s]+/i.test(trimmed) ? trimmed : '';
+  const trimmed = String(raw || '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .replace(/\/+$/, '')
+    .replace(/\/api$/i, '');
+  if (/^https?:\/\/[^/\s]+/i.test(trimmed)) return trimmed;
+  if (/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?::\d{1,5})?$/i.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+  return '';
 }
 
 const CDN_BASE =

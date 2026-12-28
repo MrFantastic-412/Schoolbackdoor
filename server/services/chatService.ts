@@ -17,7 +17,29 @@ export interface SendMessageInput {
   location?: any;
   images?: string[];
   client_id?: string;
+  reply_to_message_id?: string;
 }
+
+export interface MessageReplyPreview {
+  id: string;
+  senderId?: string;
+  senderName: string;
+  text: string;
+  hasImages?: boolean;
+  hasLocation?: boolean;
+  locationName?: string;
+  isDeleted?: boolean;
+}
+
+export interface MessageReactionSummary {
+  emoji: string;
+  count: number;
+  userIds: string[];
+  reactedByMe?: boolean;
+}
+
+export const ALLOWED_CHAT_REACTIONS = ['👍', '❤️', '😂', '🔥', '😮', '🙏'] as const;
+const ALLOWED_CHAT_REACTION_SET = new Set<string>(ALLOWED_CHAT_REACTIONS);
 
 function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
@@ -26,6 +48,110 @@ function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+function buildReplyPreviewFromRow(row: any, viewerId: string): MessageReplyPreview {
+  const loc = safeJsonParse<any>(row.location_json, undefined);
+  const imgs = safeJsonParse<string[]>(row.images_json, []);
+  const isDeleted = Boolean(row.deleted_at);
+  const rawText = isDeleted ? '' : typeof row.text === 'string' ? row.text.trim() : '';
+  const snippet = rawText.length > 140 ? `${rawText.slice(0, 137)}...` : rawText;
+  return {
+    id: row.id,
+    senderId: row.sender_id,
+    senderName: row.sender_id === viewerId ? 'You' : row.sender_name || 'Student',
+    text: snippet,
+    hasImages: !isDeleted && Array.isArray(imgs) && imgs.length > 0,
+    hasLocation: !isDeleted && Boolean(loc),
+    locationName: !isDeleted && loc?.name ? String(loc.name) : undefined,
+    isDeleted,
+  };
+}
+
+function fetchRepliesAndReactionsBatch(
+  messageRows: any[],
+  viewerId: string,
+  blockedUserIds?: Set<string>
+): {
+  replyMap: Map<string, MessageReplyPreview>;
+  reactionsByMessage: Map<string, MessageReactionSummary[]>;
+} {
+  const replyMap = new Map<string, MessageReplyPreview>();
+  const reactionsByMessage = new Map<string, MessageReactionSummary[]>();
+  if (messageRows.length === 0) return { replyMap, reactionsByMessage };
+
+  // 1. Batch resolve reply targets (prefer already-fetched rows, query remaining in 1 query)
+  const localById = new Map<string, any>();
+  const missingReplyIds = new Set<string>();
+  for (const row of messageRows) {
+    localById.set(row.id, row);
+  }
+  for (const row of messageRows) {
+    if (!row.reply_to_message_id) continue;
+    const localTarget = localById.get(row.reply_to_message_id);
+    if (localTarget) {
+      replyMap.set(row.reply_to_message_id, buildReplyPreviewFromRow(localTarget, viewerId));
+    } else {
+      missingReplyIds.add(row.reply_to_message_id);
+    }
+  }
+
+  if (missingReplyIds.size > 0) {
+    const ids = Array.from(missingReplyIds);
+    const ph = ids.map(() => '?').join(',');
+    const targetRows = db
+      .prepare(
+        `
+        SELECT m.id, m.sender_id, m.text, m.location_json, m.images_json, m.deleted_at, pr.name as sender_name
+        FROM messages m
+        LEFT JOIN user_profiles pr ON pr.user_id = m.sender_id
+        WHERE m.id IN (${ph})
+      `
+      )
+      .all(...ids) as any[];
+    for (const t of targetRows) {
+      if (blockedUserIds && t.sender_id !== viewerId && blockedUserIds.has(t.sender_id)) continue;
+      replyMap.set(t.id, buildReplyPreviewFromRow(t, viewerId));
+    }
+  }
+
+  // 2. Batch fetch reactions for all loaded messages in 1 query
+  const msgIds = messageRows.map((m) => m.id);
+  const msgPh = msgIds.map(() => '?').join(',');
+  const reactionRows = db
+    .prepare(
+      `
+      SELECT message_id, user_id, emoji
+      FROM message_reactions
+      WHERE message_id IN (${msgPh})
+      ORDER BY created_at ASC
+    `
+    )
+    .all(...msgIds) as Array<{ message_id: string; user_id: string; emoji: string }>;
+
+  const grouped = new Map<string, Map<string, string[]>>();
+  for (const r of reactionRows) {
+    if (blockedUserIds && r.user_id !== viewerId && blockedUserIds.has(r.user_id)) continue;
+    if (!grouped.has(r.message_id)) grouped.set(r.message_id, new Map());
+    const emojiMap = grouped.get(r.message_id)!;
+    if (!emojiMap.has(r.emoji)) emojiMap.set(r.emoji, []);
+    emojiMap.get(r.emoji)!.push(r.user_id);
+  }
+
+  for (const [msgId, emojiMap] of grouped.entries()) {
+    const list: MessageReactionSummary[] = [];
+    for (const [emoji, userIds] of emojiMap.entries()) {
+      list.push({
+        emoji,
+        count: userIds.length,
+        userIds,
+        reactedByMe: userIds.includes(viewerId),
+      });
+    }
+    reactionsByMessage.set(msgId, list);
+  }
+
+  return { replyMap, reactionsByMessage };
 }
 
 export const chatService = {
@@ -109,6 +235,7 @@ export const chatService = {
         m.text,
         m.location_json,
         m.images_json,
+        m.reply_to_message_id,
         m.created_at,
         m.edited_at,
         m.read_at,
@@ -185,6 +312,16 @@ export const chatService = {
     // Genuine online visibility check (honors partner's show_online_status setting)
     const onlineUserIds = presenceService.getVisibleOnlineUserIds(Array.from(allOtherUserIds));
 
+    // Batch hydrate reply quotes and reactions across all chats in 2 queries max
+    const visibleAllMsgs = allMsgs.filter(
+      (m) => m.sender_id === userId || !blockedUserIds.has(m.sender_id)
+    );
+    const { replyMap, reactionsByMessage } = fetchRepliesAndReactionsBatch(
+      visibleAllMsgs,
+      userId,
+      blockedUserIds
+    );
+
     return chats.map((c) => {
       const msgs = (msgsByChat.get(c.id) || []).filter(
         (m) => m.sender_id === userId || !blockedUserIds.has(m.sender_id)
@@ -241,6 +378,7 @@ export const chatService = {
         messages: msgs.map((m) => {
           const isMe = m.sender_id === userId;
           const isReadInDirect = c.type === 'direct' && Boolean(m.read_at);
+          const reactions = reactionsByMessage.get(m.id);
           return {
             id: m.id,
             clientId: m.client_id || undefined,
@@ -259,6 +397,8 @@ export const chatService = {
             readAt: isReadInDirect ? m.read_at : undefined,
             location: safeJsonParse(m.location_json, undefined),
             images: safeJsonParse(m.images_json, undefined),
+            replyTo: m.reply_to_message_id ? replyMap.get(m.reply_to_message_id) : undefined,
+            reactions: reactions && reactions.length > 0 ? reactions : undefined,
           };
         }),
       };
@@ -338,6 +478,7 @@ export const chatService = {
         m.text,
         m.location_json,
         m.images_json,
+        m.reply_to_message_id,
         m.created_at,
         m.edited_at,
         m.read_at,
@@ -367,6 +508,7 @@ export const chatService = {
       messages.map((m) => m.text),
       { viewerId: userId, chatId }
     );
+    const { replyMap, reactionsByMessage } = fetchRepliesAndReactionsBatch(messages, userId);
 
     // Mark chat as read for recipient and notify direct-chat senders if any incoming messages were unread
     this._markConversationReadInternal(chatId, userId, membership.type);
@@ -374,6 +516,7 @@ export const chatService = {
     return messages.map((m) => {
       const isMe = m.sender_id === userId;
       const isReadInDirect = membership.type === 'direct' && Boolean(m.read_at);
+      const reactions = reactionsByMessage.get(m.id);
       return {
         id: m.id,
         clientId: m.client_id || undefined,
@@ -392,6 +535,8 @@ export const chatService = {
         readAt: isReadInDirect ? m.read_at : undefined,
         location: safeJsonParse(m.location_json, undefined),
         images: safeJsonParse(m.images_json, undefined),
+        replyTo: m.reply_to_message_id ? replyMap.get(m.reply_to_message_id) : undefined,
+        reactions: reactions && reactions.length > 0 ? reactions : undefined,
       };
     });
   },
@@ -437,6 +582,7 @@ export const chatService = {
         m.text,
         m.location_json,
         m.images_json,
+        m.reply_to_message_id,
         m.created_at,
         m.edited_at,
         m.read_at,
@@ -468,6 +614,7 @@ export const chatService = {
       chronological.map((m) => m.text),
       { viewerId: userId, chatId }
     );
+    const { replyMap, reactionsByMessage } = fetchRepliesAndReactionsBatch(chronological, userId);
 
     if (safeOffset === 0) {
       this._markConversationReadInternal(chatId, userId, membership.type);
@@ -478,6 +625,7 @@ export const chatService = {
       messages: chronological.map((m) => {
         const isMe = m.sender_id === userId;
         const isReadInDirect = membership.type === 'direct' && Boolean(m.read_at);
+        const reactions = reactionsByMessage.get(m.id);
         return {
           id: m.id,
           clientId: m.client_id || undefined,
@@ -496,6 +644,8 @@ export const chatService = {
           readAt: isReadInDirect ? m.read_at : undefined,
           location: safeJsonParse(m.location_json, undefined),
           images: safeJsonParse(m.images_json, undefined),
+          replyTo: m.reply_to_message_id ? replyMap.get(m.reply_to_message_id) : undefined,
+          reactions: reactions && reactions.length > 0 ? reactions : undefined,
         };
       }),
       total,
@@ -598,7 +748,7 @@ export const chatService = {
     if (input.client_id) {
       const existing = db.prepare(`
         SELECT 
-          m.id, m.client_id, m.text, m.location_json, m.images_json, m.created_at, m.edited_at, m.read_at, m.sender_id,
+          m.id, m.client_id, m.text, m.location_json, m.images_json, m.reply_to_message_id, m.created_at, m.edited_at, m.read_at, m.sender_id,
           pr.name as sender_name,
           pr.avatar_initials as sender_avatar_initials,
           pr.avatar_bg as sender_avatar_bg,
@@ -620,8 +770,10 @@ export const chatService = {
             });
           }
         }
+        const { replyMap, reactionsByMessage } = fetchRepliesAndReactionsBatch([existing], senderId);
         const isMe = existing.sender_id === senderId;
         const isReadInDirect = senderRow.chat_type === 'direct' && Boolean(existing.read_at);
+        const reactions = reactionsByMessage.get(existing.id);
         return {
           id: existing.id,
           clientId: existing.client_id,
@@ -641,6 +793,8 @@ export const chatService = {
           readAt: isReadInDirect ? existing.read_at : undefined,
           location: safeJsonParse(existing.location_json, undefined),
           images: safeJsonParse(existing.images_json, undefined),
+          replyTo: existing.reply_to_message_id ? replyMap.get(existing.reply_to_message_id) : undefined,
+          reactions: reactions && reactions.length > 0 ? reactions : undefined,
         };
       }
     }
@@ -679,6 +833,28 @@ export const chatService = {
       }
     }
 
+    // Validate optional reply target belongs to this exact conversation, is active, and not blocked
+    let validatedReplyId: string | null = null;
+    let replyRowForPreview: any = null;
+    if (typeof input.reply_to_message_id === 'string' && input.reply_to_message_id.trim()) {
+      const candidateId = input.reply_to_message_id.trim();
+      const targetRow = db
+        .prepare(
+          `
+          SELECT m.id, m.sender_id, m.text, m.location_json, m.images_json, m.deleted_at, pr.name as sender_name
+          FROM messages m
+          LEFT JOIN user_profiles pr ON pr.user_id = m.sender_id
+          WHERE m.id = ? AND m.chat_id = ? AND m.deleted_at IS NULL AND m.created_at >= datetime('now', '-72 hours')
+        `
+        )
+        .get(candidateId, chatId) as any;
+
+      if (targetRow && (targetRow.sender_id === senderId || !blockService.isBlockedEitherWay(senderId, targetRow.sender_id))) {
+        validatedReplyId = targetRow.id;
+        replyRowForPreview = targetRow;
+      }
+    }
+
     return runInTransaction(() => {
       const messageId = `m-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
       const locationJson = sanitizedLocation ? JSON.stringify(sanitizedLocation) : null;
@@ -688,9 +864,9 @@ export const chatService = {
       const imagesJson = externalImages && externalImages.length > 0 ? JSON.stringify(externalImages) : null;
 
       db.prepare(`
-        INSERT INTO messages (id, chat_id, sender_id, text, location_json, images_json, client_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-      `).run(messageId, chatId, senderId, cleanText, locationJson, imagesJson, input.client_id || null);
+        INSERT INTO messages (id, chat_id, sender_id, text, location_json, images_json, reply_to_message_id, client_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(messageId, chatId, senderId, cleanText, locationJson, imagesJson, validatedReplyId, input.client_id || null);
 
       let lastMessagePreview = cleanText;
       if (!lastMessagePreview) {
@@ -711,6 +887,17 @@ export const chatService = {
         WHERE chat_id = ? AND user_id = ?
       `).run(chatId, senderId);
 
+      const broadcastReplyPreview = replyRowForPreview
+        ? {
+            ...buildReplyPreviewFromRow(replyRowForPreview, ''),
+            senderName: replyRowForPreview.sender_name || 'Student',
+          }
+        : undefined;
+
+      const senderReplyPreview = replyRowForPreview
+        ? buildReplyPreviewFromRow(replyRowForPreview, senderId)
+        : undefined;
+
       const messagePayload = {
         id: messageId,
         clientId: input.client_id || undefined,
@@ -728,6 +915,7 @@ export const chatService = {
         timestamp: new Date().toISOString(),
         location: sanitizedLocation,
         images: externalImages,
+        replyTo: broadcastReplyPreview,
         status: 'sent' as const,
       };
 
@@ -796,6 +984,7 @@ export const chatService = {
         status: 'sent' as const,
         location: sanitizedLocation,
         images: externalImages,
+        replyTo: senderReplyPreview,
       };
     });
   },
@@ -948,6 +1137,107 @@ export const chatService = {
     }
 
     return res;
+  },
+
+  /**
+   * Toggles an emoji reaction on a chat message (strictly allowlisted emoji, verified participant,
+   * 72h window enforced) and broadcasts `message:reaction` over SSE to all chat participants.
+   */
+  toggleMessageReaction(chatId: string, messageId: string, userId: string, emoji: string) {
+    const cleanEmoji = typeof emoji === 'string' ? emoji.trim() : '';
+    if (!ALLOWED_CHAT_REACTION_SET.has(cleanEmoji)) {
+      throw new Error('Unsupported reaction.');
+    }
+
+    const membership = db
+      .prepare('SELECT 1 as ok FROM chat_participants WHERE chat_id = ? AND user_id = ?')
+      .get(chatId, userId) as { ok: number } | undefined;
+    if (!membership) {
+      throw new Error('Access denied. You are not a participant in this conversation.');
+    }
+
+    const msgRow = db
+      .prepare(
+        `
+        SELECT id, sender_id
+        FROM messages
+        WHERE id = ? AND chat_id = ? AND deleted_at IS NULL AND created_at >= datetime('now', '-72 hours')
+      `
+      )
+      .get(messageId, chatId) as { id: string; sender_id: string } | undefined;
+
+    if (!msgRow) {
+      throw new Error('Message not found or has expired after 72 hours.');
+    }
+
+    if (msgRow.sender_id !== userId && blockService.isBlockedEitherWay(userId, msgRow.sender_id)) {
+      throw new Error('Communication restricted.');
+    }
+
+    return runInTransaction(() => {
+      const existing = db
+        .prepare('SELECT id FROM message_reactions WHERE message_id = ? AND user_id = ? AND emoji = ?')
+        .get(messageId, userId, cleanEmoji) as { id: string } | undefined;
+
+      let action: 'added' | 'removed';
+      if (existing) {
+        db.prepare('DELETE FROM message_reactions WHERE id = ?').run(existing.id);
+        action = 'removed';
+      } else {
+        const reactionId = `mr-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+        db.prepare(
+          'INSERT INTO message_reactions (id, message_id, chat_id, user_id, emoji) VALUES (?, ?, ?, ?, ?)'
+        ).run(reactionId, messageId, chatId, userId, cleanEmoji);
+        action = 'added';
+      }
+
+      const rows = db
+        .prepare('SELECT user_id, emoji FROM message_reactions WHERE message_id = ? ORDER BY created_at ASC')
+        .all(messageId) as Array<{ user_id: string; emoji: string }>;
+
+      const byEmoji = new Map<string, string[]>();
+      for (const r of rows) {
+        if (!byEmoji.has(r.emoji)) byEmoji.set(r.emoji, []);
+        byEmoji.get(r.emoji)!.push(r.user_id);
+      }
+
+      const broadcastReactions: MessageReactionSummary[] = [];
+      for (const [e, userIds] of byEmoji.entries()) {
+        broadcastReactions.push({
+          emoji: e,
+          count: userIds.length,
+          userIds,
+        });
+      }
+
+      const participants = db
+        .prepare('SELECT user_id FROM chat_participants WHERE chat_id = ?')
+        .all(chatId) as Array<{ user_id: string }>;
+
+      sseManager.broadcastToUsers(
+        participants.map((p) => p.user_id),
+        'message:reaction',
+        {
+          chatId,
+          messageId,
+          emoji: cleanEmoji,
+          action,
+          actorUserId: userId,
+          reactions: broadcastReactions,
+        }
+      );
+
+      return {
+        chatId,
+        messageId,
+        emoji: cleanEmoji,
+        action,
+        reactions: broadcastReactions.map((r) => ({
+          ...r,
+          reactedByMe: r.userIds.includes(userId),
+        })),
+      };
+    });
   },
 
   /**

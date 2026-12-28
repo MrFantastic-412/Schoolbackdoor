@@ -54,6 +54,9 @@ import {
 } from '../types';
 import { hasIdentitySession, refreshIdentitySession } from '../identity/apiClient';
 
+const BARE_HOSTNAME_API_RE =
+  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?::\d{1,5})?(?:\/api)?$/i;
+
 export function resolveApiBase(rawEnvUrl?: string): string {
   const configured =
     rawEnvUrl !== undefined
@@ -61,15 +64,20 @@ export function resolveApiBase(rawEnvUrl?: string): string {
       : typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_URL
         ? String((import.meta as any).env.VITE_API_URL)
         : '';
-  const trimmed = configured.trim().replace(/\/+$/, '');
+  const trimmed = configured.trim().replace(/^["']|["']$/g, '').replace(/\/+$/, '');
   if (!trimmed) return '/api';
   if (/^https?:\/\/[^/\s]+/i.test(trimmed) || trimmed.startsWith('/')) {
     return trimmed.endsWith('/api') ? trimmed : `${trimmed}/api`;
+  }
+  if (BARE_HOSTNAME_API_RE.test(trimmed)) {
+    const withProtocol = `https://${trimmed}`;
+    return withProtocol.endsWith('/api') ? withProtocol : `${withProtocol}/api`;
   }
   return '/api';
 }
 
 const API_BASE = resolveApiBase();
+const HAS_CONFIGURED_API_URL = /^https?:\/\//i.test(API_BASE);
 
 function isCrossOriginApi(): boolean {
   if (!/^https?:\/\//i.test(API_BASE)) return false;
@@ -193,22 +201,28 @@ async function parseJsonOrThrow<T = any>(res: Response, fallbackError: string): 
       (isJson && data && typeof data.message === 'string' && data.message) ||
       '';
     if (!serverMsg && (res.status === 404 || res.status === 405)) {
+      const hint = HAS_CONFIGURED_API_URL
+        ? 'Check that your Node backend is running and VITE_API_URL points to the correct backend origin.'
+        : 'VITE_API_URL was not set when this frontend was built, so requests are hitting relative /api/* on the static host. Set VITE_API_URL to your Node backend URL and redeploy.';
       const err: any = new Error(
-        `API endpoint ${res.status === 405 ? 'rejected POST (HTTP 405 — static host without backend)' : 'not found (HTTP 404)'}. Verify your Node backend is deployed and VITE_API_URL is configured.`
+        `API endpoint ${res.status === 405 ? 'rejected POST (HTTP 405 — static host without backend)' : 'not found (HTTP 404)'}. ${hint}`
       );
       err.status = res.status;
-      err.code = isHtml ? 'SPA_HTML_FALLBACK' : 'NON_JSON_RESPONSE';
+      err.code = !HAS_CONFIGURED_API_URL ? 'MISSING_API_URL' : isHtml ? 'SPA_HTML_FALLBACK' : 'NON_JSON_RESPONSE';
       if (serverRequestId) err.requestId = serverRequestId;
       throw err;
     }
     if (!isJson && (isHtml || res.status >= 502)) {
+      const htmlHint = HAS_CONFIGURED_API_URL
+        ? 'Server returned HTML instead of JSON. Check that VITE_API_URL points to your Node backend.'
+        : 'Static host returned HTML for /api/* because VITE_API_URL was not set at build time. Set VITE_API_URL and redeploy.';
       const err: any = new Error(
         isHtml
-          ? `${fallbackError} (Server returned HTML instead of JSON. Check API routing or VITE_API_URL.)`
+          ? `${fallbackError} (${htmlHint})`
           : `Service unavailable (HTTP ${res.status}). Check that your Node backend is running and reachable.`
       );
       err.status = res.status;
-      err.code = isHtml ? 'SPA_HTML_FALLBACK' : 'BACKEND_UNREACHABLE';
+      err.code = isHtml ? (!HAS_CONFIGURED_API_URL ? 'MISSING_API_URL' : 'SPA_HTML_FALLBACK') : 'BACKEND_UNREACHABLE';
       if (serverRequestId) err.requestId = serverRequestId;
       throw err;
     }
@@ -232,13 +246,16 @@ async function parseJsonOrThrow<T = any>(res: Response, fallbackError: string): 
     throw err;
   }
   if (!isJson || data === null) {
+    const htmlHint = HAS_CONFIGURED_API_URL
+      ? 'Server returned HTML instead of JSON. Check that VITE_API_URL points to your Node backend.'
+      : 'Static host returned HTML for /api/* because VITE_API_URL was not set at build time. Set VITE_API_URL and redeploy.';
     const err: any = new Error(
       isHtml
-        ? `${fallbackError} (Server returned HTML instead of JSON. Check API routing or VITE_API_URL.)`
+        ? `${fallbackError} (${htmlHint})`
         : `${fallbackError} (Unexpected non-JSON response from server.)`
     );
     err.status = res.status;
-    err.code = isHtml ? 'SPA_HTML_FALLBACK' : 'NON_JSON_RESPONSE';
+    err.code = isHtml ? (!HAS_CONFIGURED_API_URL ? 'MISSING_API_URL' : 'SPA_HTML_FALLBACK') : 'NON_JSON_RESPONSE';
     if (serverRequestId) err.requestId = serverRequestId;
     throw err;
   }
@@ -1229,15 +1246,44 @@ export const api = {
     text: string,
     location?: CampusLocation,
     images?: string[],
-    clientId?: string
+    clientId?: string,
+    replyToMessageId?: string
   ): Promise<Message> {
     const res = await fetch(`${API_BASE}/chats/${chatId}/messages`, {
       method: 'POST',
       headers: getAuthHeaders(),
-      body: JSON.stringify({ text, location, images, client_id: clientId }),
+      body: JSON.stringify({
+        text,
+        location,
+        images,
+        client_id: clientId,
+        reply_to_message_id: replyToMessageId || undefined,
+      }),
     });
     const result = await parseJsonOrThrow<any>(res, 'Failed to send message.');
     return result;
+  },
+
+  async toggleMessageReaction(
+    chatId: string,
+    messageId: string,
+    emoji: string
+  ): Promise<{
+    chatId: string;
+    messageId: string;
+    emoji: string;
+    action: 'added' | 'removed';
+    reactions: Array<{ emoji: string; count: number; userIds: string[]; reactedByMe?: boolean }>;
+  }> {
+    const res = await fetch(
+      `${API_BASE}/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/reactions`,
+      {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ emoji }),
+      }
+    );
+    return parseJsonOrThrow(res, 'Failed to update reaction.');
   },
 
   async editMessage(chatId: string, messageId: string, text: string): Promise<Message> {
@@ -1305,6 +1351,7 @@ export const api = {
     onMessage?: (msg: any) => void;
     onMessageUpdated?: (data: any) => void;
     onMessageDeleted?: (data: any) => void;
+    onMessageReaction?: (data: any) => void;
     onMessageRead?: (data: any) => void;
     onNotification?: (notif: any) => void;
     onNotificationRead?: (data: any) => void;
@@ -1520,6 +1567,15 @@ export const api = {
             handlers.onMessageDeleted?.(data);
           } catch (err) {
             console.warn('[SSE] Parse error message:deleted:', err);
+          }
+        });
+
+        eventSource.addEventListener('message:reaction', (e) => {
+          try {
+            const data = JSON.parse(e.data);
+            handlers.onMessageReaction?.(data);
+          } catch (err) {
+            console.warn('[SSE] Parse error message:reaction:', err);
           }
         });
 

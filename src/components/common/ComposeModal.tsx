@@ -15,6 +15,14 @@ import { GlassButton, GlassModal } from '../glass';
 import { MentionInput } from './MentionInput';
 import { UserAvatar } from './UserAvatar';
 import { triggerHaptic } from '../../utils/haptics';
+import {
+  clearPostDraft,
+  formatDraftSavedTime,
+  loadPostDraft,
+  savePostDraft,
+} from '../../utils/postDrafts';
+
+export type ComposeInitialAction = 'photo' | 'poll' | 'location' | null;
 
 interface ComposeModalProps {
   isOpen: boolean;
@@ -23,6 +31,7 @@ interface ComposeModalProps {
   profile: StudentProfile;
   onProfileUpdated?: (updated: StudentProfile) => void;
   initialLocation?: CampusLocation | null;
+  initialAction?: ComposeInitialAction;
   communityId?: string;
   communityName?: string;
   isAnnouncementMode?: boolean;
@@ -36,6 +45,7 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
   profile,
   onProfileUpdated,
   initialLocation = null,
+  initialAction = null,
   communityId,
   communityName,
   isAnnouncementMode = false,
@@ -46,9 +56,12 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
   const landmarksAllowed = platformConfig?.features?.find((f) => f.key === 'campus_landmarks')?.enabled !== false;
   const maxPostChars = Math.min(2000, Math.max(100, Number(postsFeature?.limits?.maxPostLength || 400)));
   const maxImagesLimit = Math.min(MAX_ATTACHMENTS_POST, Math.max(1, Number(postsFeature?.limits?.maxImagesPerPost || MAX_ATTACHMENTS_POST)));
+  const draftScope = communityId ? `community:${communityId}` : 'feed';
+
   const [content, setContent] = useState('');
   const [tag, setTag] = useState<string>('General');
   const [isAnonymous, setIsAnonymous] = useState(false);
+  const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null);
   const [attachedLocation, setAttachedLocation] = useState<CampusLocation | null>(initialLocation);
   const [announcementUrgency, setAnnouncementUrgency] = useState<'normal' | 'high'>('normal');
   const [isLocationPickerOpen, setIsLocationPickerOpen] = useState(false);
@@ -68,15 +81,57 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
   const { savedLocations, pinLocation } = useSavedLocations();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const skipDraftSaveRef = useRef(false);
 
   React.useEffect(() => {
     if (initialLocation) {
       setAttachedLocation(initialLocation);
     }
-    if (isOpen) {
-      setSubmitError(null);
+    if (!isOpen) return;
+
+    setSubmitError(null);
+
+    if (!isAnnouncementMode) {
+      const saved = loadPostDraft(profile?.userId, draftScope);
+      skipDraftSaveRef.current = true;
+      if (saved) {
+        setContent(saved.content);
+        setTag(saved.tag);
+        setIsAnonymous(anonAllowed ? saved.isAnonymous : false);
+        setDraftSavedAt(saved.updatedAt);
+      } else {
+        setDraftSavedAt(null);
+      }
     }
-  }, [initialLocation, isOpen]);
+
+    if (initialAction === 'poll') {
+      setIsPollOpen(true);
+    } else if (initialAction === 'location' && landmarksAllowed) {
+      setIsLocationPickerOpen(true);
+    } else if (initialAction === 'photo') {
+      const timer = window.setTimeout(() => {
+        fileInputRef.current?.click();
+      }, 120);
+      return () => window.clearTimeout(timer);
+    }
+  }, [initialLocation, initialAction, isOpen, isAnnouncementMode, profile?.userId, draftScope, anonAllowed, landmarksAllowed]);
+
+  React.useEffect(() => {
+    if (!isOpen || isAnnouncementMode) return;
+    if (skipDraftSaveRef.current) {
+      skipDraftSaveRef.current = false;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const saved = savePostDraft(profile?.userId, draftScope, {
+        content,
+        tag,
+        isAnonymous: anonAllowed ? isAnonymous : false,
+      });
+      setDraftSavedAt(saved ? saved.updatedAt : null);
+    }, 240);
+    return () => window.clearTimeout(timer);
+  }, [content, tag, isAnonymous, isOpen, isAnnouncementMode, profile?.userId, draftScope, anonAllowed]);
 
   if (!isOpen) return null;
 
@@ -253,7 +308,14 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
       if (attachedLocation) {
         void pinLocation(attachedLocation, 'post', { silent: true });
       }
+      if (!isAnnouncementMode) {
+        skipDraftSaveRef.current = true;
+        clearPostDraft(profile?.userId, draftScope);
+        setDraftSavedAt(null);
+      }
       setContent('');
+      setTag('General');
+      setIsAnonymous(false);
       setAttachedLocation(null);
       setAttachedImages([]);
       setImageError(null);
@@ -791,8 +853,37 @@ export const ComposeModal: React.FC<ComposeModalProps> = ({
 
           {/* Footer Actions */}
           <div className="flex items-center justify-between pt-3 border-t border-[#171613]/10 dark:border-[#F5EFE3]/10 shrink-0 gap-2 flex-wrap">
-            <span className="text-[11px] text-[#635B52] dark:text-[#A89F95]">Expires automatically after 72 hours</span>
+            <div className="flex items-center gap-2 text-[11px] text-[#635B52] dark:text-[#A89F95]">
+              <span>Expires automatically after 72 hours</span>
+              {!isAnnouncementMode && draftSavedAt && (
+                <>
+                  <span>·</span>
+                  <span className="text-[#9E4B68] dark:text-[#E5A4BA] font-medium">
+                    {formatDraftSavedTime(draftSavedAt)}
+                  </span>
+                </>
+              )}
+            </div>
             <div className="flex items-center gap-2 ml-auto">
+              {!isAnnouncementMode && (content.trim() || tag !== 'General' || isAnonymous) && (
+                <GlassButton
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={isSubmitting}
+                  onClick={() => {
+                    triggerHaptic('tap');
+                    skipDraftSaveRef.current = true;
+                    clearPostDraft(profile?.userId, draftScope);
+                    setContent('');
+                    setTag('General');
+                    setIsAnonymous(false);
+                    setDraftSavedAt(null);
+                  }}
+                >
+                  Discard
+                </GlassButton>
+              )}
               <GlassButton variant="ghost" size="sm" onClick={onClose} disabled={isSubmitting}>
                 Cancel
               </GlassButton>

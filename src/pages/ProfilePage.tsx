@@ -5,7 +5,6 @@ import {
   Bookmark,
   Camera,
   Check,
-  Heart,
   Image as ImageIcon,
   Lock,
   MessageCircle,
@@ -23,6 +22,7 @@ import { PostPollCard } from '../components/common/PostPollCard';
 import { GlassButton, GlassCard, GlassTab } from '../components/glass';
 import { MentionText } from '../components/common/MentionText';
 import { UserAvatar } from '../components/common/UserAvatar';
+import { LikeButton } from '../components/common/LikeButton';
 import { triggerHaptic } from '../utils/haptics';
 
 const LocationViewModal = lazy(() =>
@@ -455,19 +455,13 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                     )}
                     <div className="mt-3 pt-2.5 border-t border-[#171613]/8 dark:border-[#F5EFE3]/10 flex items-center justify-between text-xs text-[#635B52] dark:text-[#A89F95] tabular-nums">
                       <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => onToggleLike(post.id)}
-                          aria-label="Like post"
-                          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl min-h-[38px] cursor-pointer transition-colors ${
-                            post.isLiked
-                              ? 'bg-[#F6E2E6] dark:bg-[#D98BA5]/25 text-[#171613] dark:text-[#F5EFE3] font-semibold'
-                              : 'hover:bg-[#E8DDCC]/50 dark:hover:bg-[#23211C] hover:text-[#171613] dark:hover:text-[#F5EFE3]'
-                          }`}
-                        >
-                          <Heart className={`w-3.5 h-3.5 ${post.isLiked ? 'fill-[#D98BA5] stroke-[#D98BA5]' : ''}`} />
-                          <span className="font-mono">{post.likes}</span>
-                        </button>
+                        <LikeButton
+                          isLiked={Boolean(post.isLiked)}
+                          count={post.likes}
+                          onToggle={() => onToggleLike(post.id)}
+                          size="sm"
+                          variant="pill"
+                        />
                         <button
                           type="button"
                           onClick={() => {
@@ -588,19 +582,13 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                     )}
                     <div className="mt-3 pt-2 border-t border-[#171613]/8 dark:border-[#F5EFE3]/10 flex items-center justify-between text-xs text-[#635B52] dark:text-[#A89F95] tabular-nums">
                       <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => onToggleLike(post.id)}
-                          aria-label="Like post"
-                          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl min-h-[38px] cursor-pointer transition-colors ${
-                            post.isLiked
-                              ? 'bg-[#F6E2E6] dark:bg-[#D98BA5]/25 text-[#171613] dark:text-[#F5EFE3] font-semibold'
-                              : 'hover:bg-[#E8DDCC]/50 dark:hover:bg-[#23211C] hover:text-[#171613] dark:hover:text-[#F5EFE3]'
-                          }`}
-                        >
-                          <Heart className={`w-3.5 h-3.5 ${post.isLiked ? 'fill-[#D98BA5] stroke-[#D98BA5]' : ''}`} />
-                          <span className="font-mono">{post.likes}</span>
-                        </button>
+                        <LikeButton
+                          isLiked={Boolean(post.isLiked)}
+                          count={post.likes}
+                          onToggle={() => onToggleLike(post.id)}
+                          size="sm"
+                          variant="pill"
+                        />
                         {onToggleRepost && (
                           <button
                             type="button"

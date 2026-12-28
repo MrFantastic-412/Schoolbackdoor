@@ -7,8 +7,8 @@ import {
   Check,
   Compass,
   Crown,
+  Feather,
   Flag,
-  Heart,
   Loader2,
   MapPin,
   Megaphone,
@@ -48,6 +48,8 @@ import {
 } from '../utils/imageCompression';
 import { useDebounce } from '../utils/useDebounce';
 import { triggerHaptic } from '../utils/haptics';
+import { GuidedEmptyState } from '../components/common/GuidedEmptyState';
+import { LikeButton } from '../components/common/LikeButton';
 
 const ReportPostModal = lazy(() =>
   import('../components/common/ReportPostModal').then((m) => ({ default: m.ReportPostModal }))
@@ -64,6 +66,7 @@ interface CommunitiesPageProps {
   onClearRequestedTab?: () => void;
   onToggleJoin: (communityId: string) => void;
   onNavigateToChat?: (chatId?: string) => void;
+  onNavigateToHome?: () => void;
   onOpenComposeWithLocation?: (location: CampusLocation) => void;
   onViewUserProfile?: (userId: string) => void;
   onPostUpdated?: (post: Post) => void;
@@ -81,6 +84,7 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
   onClearRequestedTab,
   onToggleJoin,
   onNavigateToChat,
+  onNavigateToHome,
   onViewUserProfile,
   onPostUpdated,
   onPostDeleted,
@@ -1420,19 +1424,13 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
 
                         <div className="pt-2 border-t border-[#171613]/8 dark:border-[#F5EFE3]/10 flex items-center justify-between gap-2 flex-wrap text-[11px] text-[#635B52] dark:text-[#A89F95]">
                           <div className="flex items-center gap-1.5 sm:gap-2.5 tabular-nums flex-wrap">
-                            <button
-                              type="button"
-                              onClick={() => handleToggleLikeCommunityPost(post)}
-                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg font-mono transition-colors cursor-pointer ${
-                                post.isLiked
-                                  ? 'bg-[#F6E2E6] dark:bg-[#D98BA5]/25 text-[#9E4B68] dark:text-[#E5A4BA] font-semibold'
-                                  : 'hover:bg-[#E8DDCC]/55 dark:hover:bg-[#23211C] text-[#171613]/80 dark:text-[#F5EFE3]/80'
-                              }`}
-                              aria-label={post.isLiked ? 'Unlike post' : 'Like post'}
-                            >
-                              <Heart className={`w-3 h-3 ${post.isLiked ? 'fill-[#9E4B68] text-[#9E4B68]' : 'text-[#9E4B68]'}`} />
-                              <span>{post.likes}</span>
-                            </button>
+                            <LikeButton
+                              isLiked={Boolean(post.isLiked)}
+                              count={post.likes}
+                              onToggle={() => handleToggleLikeCommunityPost(post)}
+                              size="xs"
+                              variant="compact"
+                            />
                             <button
                               type="button"
                               onClick={() => toggleExpandComments(post.id)}
@@ -1973,16 +1971,13 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                             <span>Posted by {ann.authorName} ({selectedCommunity.acronym} Moderators)</span>
                           </div>
                           <div className="flex items-center gap-2 tabular-nums">
-                            <button
-                              type="button"
-                              onClick={() => handleToggleLikeCommunityPost(ann)}
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg cursor-pointer ${
-                                ann.isLiked ? 'text-[#9E4B68] dark:text-[#E5A4BA] font-semibold' : 'hover:text-[#171613] dark:hover:text-[#F5EFE3]'
-                              }`}
-                            >
-                              <Heart className={`w-3 h-3 ${ann.isLiked ? 'fill-[#9E4B68] text-[#9E4B68] dark:fill-[#E5A4BA] dark:text-[#E5A4BA]' : ''}`} />
-                              <span>{ann.likes}</span>
-                            </button>
+                            <LikeButton
+                              isLiked={Boolean(ann.isLiked)}
+                              count={ann.likes}
+                              onToggle={() => handleToggleLikeCommunityPost(ann)}
+                              size="xs"
+                              variant="minimal"
+                            />
                             <button
                               type="button"
                               onClick={() => handleShareCommunityPost(ann)}
@@ -2379,12 +2374,94 @@ export const CommunitiesPage: React.FC<CommunitiesPageProps> = ({
                   </GlassCard>
                 ))}
               </div>
+            ) : communities.length === 0 ? (
+              <GuidedEmptyState
+                icon={<Users className="w-5 h-5" />}
+                title="Start the first campus community"
+                description="Create a dedicated space for your department, hostel, study group, or campus club so coursemates can share discussions, polls, and pinned announcements."
+                primaryAction={{
+                  label: 'Create First Community',
+                  icon: <Plus className="w-3.5 h-3.5" />,
+                  onClick: () => {
+                    triggerHaptic('tap');
+                    setIsCreateModalOpen(true);
+                  },
+                }}
+                secondaryActions={[
+                  ...(onNavigateToHome
+                    ? [
+                        {
+                          label: 'Back to Campus Feed',
+                          variant: 'glass' as const,
+                          icon: <Feather className="w-3.5 h-3.5" />,
+                          onClick: onNavigateToHome,
+                        },
+                      ]
+                    : []),
+                  ...(onNavigateToChat
+                    ? [
+                        {
+                          label: 'Open Chats',
+                          variant: 'glass' as const,
+                          icon: <MessageCircle className="w-3.5 h-3.5" />,
+                          onClick: () => onNavigateToChat(),
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            ) : directoryScope === 'mine' && !search.trim() && filter === 'all' ? (
+              <GuidedEmptyState
+                icon={<Compass className="w-5 h-5" />}
+                title="You haven't joined any communities yet"
+                description="Explore Discover to join active campus spaces, or launch a new group for your department or hostel."
+                primaryAction={{
+                  label: 'Browse Communities',
+                  icon: <Compass className="w-3.5 h-3.5" />,
+                  onClick: () => {
+                    triggerHaptic('tap');
+                    setDirectoryScope('discover');
+                  },
+                }}
+                secondaryActions={[
+                  {
+                    label: 'Create Community',
+                    variant: 'glass',
+                    icon: <Plus className="w-3.5 h-3.5" />,
+                    onClick: () => {
+                      triggerHaptic('tap');
+                      setIsCreateModalOpen(true);
+                    },
+                  },
+                ]}
+              />
             ) : (
-              <GlassCard tone="subtle" padding="lg" className="text-center text-xs text-[#635B52] dark:text-[#A89F95]">
-                {directoryScope === 'mine'
-                  ? 'You have not joined any campus communities matching this filter yet.'
-                  : 'No campus communities match your search criteria.'}
-              </GlassCard>
+              <GuidedEmptyState
+                icon={<Search className="w-5 h-5" />}
+                title="No communities match your filter"
+                description="Try clearing your search or category filter to view all spaces, or start a new community yourself."
+                primaryAction={{
+                  label: 'Reset Filters',
+                  variant: 'glass',
+                  onClick: () => {
+                    triggerHaptic('tap');
+                    setSearch('');
+                    setFilter('all');
+                    setDirectoryScope('discover');
+                  },
+                }}
+                secondaryActions={[
+                  {
+                    label: 'Create Community',
+                    variant: 'pink',
+                    icon: <Plus className="w-3.5 h-3.5" />,
+                    onClick: () => {
+                      triggerHaptic('tap');
+                      setIsCreateModalOpen(true);
+                    },
+                  },
+                ]}
+              />
             )}
           </>
         )}

@@ -297,6 +297,7 @@ CREATE TABLE IF NOT EXISTS messages (
   text TEXT,
   location_json TEXT,
   images_json TEXT,
+  reply_to_message_id TEXT,
   client_id TEXT,
   edited_at DATETIME,
   read_at DATETIME,
@@ -308,6 +309,24 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 
 CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(chat_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_messages_reply_to ON messages(reply_to_message_id);
+
+-- 10b. Message Reactions
+CREATE TABLE IF NOT EXISTS message_reactions (
+  id TEXT PRIMARY KEY,
+  message_id TEXT NOT NULL,
+  chat_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  emoji TEXT NOT NULL,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE,
+  FOREIGN KEY (chat_id) REFERENCES chats(id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  UNIQUE(message_id, user_id, emoji)
+);
+
+CREATE INDEX IF NOT EXISTS idx_message_reactions_msg ON message_reactions(message_id);
+CREATE INDEX IF NOT EXISTS idx_message_reactions_chat ON message_reactions(chat_id, message_id);
 
 -- 11. Announcements (Official Campus Bulletins & Senate Notices)
 CREATE TABLE IF NOT EXISTS announcements (

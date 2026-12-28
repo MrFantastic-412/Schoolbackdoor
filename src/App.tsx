@@ -22,6 +22,8 @@ import {
   FeedFilter,
   LocationFilterKey,
   Message,
+  MessageReactionSummary,
+  MessageReplyPreview,
   NavigationTab,
   Notice,
   PlatformConfig,
@@ -237,6 +239,7 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
 
   const [isComposeOpen, setIsComposeOpen] = useState(false);
   const [composeInitialLocation, setComposeInitialLocation] = useState<CampusLocation | null>(null);
+  const [composeInitialAction, setComposeInitialAction] = useState<'photo' | 'poll' | 'location' | null>(null);
   const [toastState, setToastState] = useState<{ message: string; tone: ToastTone } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -393,10 +396,14 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  const handleOpenCompose = useCallback((location?: CampusLocation | null) => {
-    setComposeInitialLocation(location || null);
-    setIsComposeOpen(true);
-  }, []);
+  const handleOpenCompose = useCallback(
+    (location?: CampusLocation | null, action?: 'photo' | 'poll' | 'location' | null) => {
+      setComposeInitialLocation(location || null);
+      setComposeInitialAction(action || null);
+      setIsComposeOpen(true);
+    },
+    []
+  );
 
   const loadData = useCallback(
     async (
@@ -617,6 +624,16 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
               );
               if (alreadyExists) return c;
 
+              const incomingReplyTo = incoming.replyTo
+                ? {
+                    ...incoming.replyTo,
+                    senderName:
+                      incoming.replyTo.senderId && incoming.replyTo.senderId === profile.userId
+                        ? 'You'
+                        : incoming.replyTo.senderName,
+                  }
+                : undefined;
+
               const newMsg: Message = {
                 id: incoming.id,
                 clientId: incoming.clientId,
@@ -634,6 +651,8 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
                 status: 'sent',
                 location: incoming.location,
                 images: incoming.images,
+                replyTo: incomingReplyTo,
+                reactions: Array.isArray(incoming.reactions) ? incoming.reactions : undefined,
               };
 
               return {
@@ -688,6 +707,28 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
                 ? newest.text || (newest.location ? `Spot: ${newest.location.name}` : 'Photo')
                 : 'No messages yet',
               messages: nextMsgs,
+            };
+          })
+        );
+      },
+      onMessageReaction: (payload: any) => {
+        if (!payload?.chatId || !payload?.messageId || !Array.isArray(payload.reactions)) return;
+        const hydrated: MessageReactionSummary[] = payload.reactions.map((r: any) => ({
+          emoji: r.emoji,
+          count: Number(r.count || (Array.isArray(r.userIds) ? r.userIds.length : 0)),
+          userIds: Array.isArray(r.userIds) ? r.userIds : [],
+          reactedByMe: Array.isArray(r.userIds) ? r.userIds.includes(profile.userId) : false,
+        }));
+        setConversations((prev) =>
+          prev.map((c) => {
+            if (c.id !== payload.chatId) return c;
+            return {
+              ...c,
+              messages: c.messages.map((m) =>
+                m.id === payload.messageId
+                  ? { ...m, reactions: hydrated.length > 0 ? hydrated : undefined }
+                  : m
+              ),
             };
           })
         );
@@ -893,14 +934,24 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
     (view?: UpdatesView) => navigate({ tab: 'updates', updatesView: view || 'notifications' }),
     [navigate]
   );
+  const handleSelectHome = useCallback(() => navigate({ tab: 'home', clearPost: true }), [navigate]);
+  const handleSelectCommunities = useCallback(() => navigate({ tab: 'communities' }), [navigate]);
   const handleSelectChats = useCallback(
     (chatId?: string) => navigate({ tab: 'chats', chatId: chatId || null }),
     [navigate]
   );
-  const handleOpenComposeSimple = useCallback(() => handleOpenCompose(), [handleOpenCompose]);
+  const handleOpenComposeSimple = useCallback(
+    (action?: unknown) => {
+      const validAction =
+        action === 'photo' || action === 'poll' || action === 'location' ? action : null;
+      handleOpenCompose(null, validAction);
+    },
+    [handleOpenCompose]
+  );
   const handleCloseCompose = useCallback(() => {
     setIsComposeOpen(false);
     setComposeInitialLocation(null);
+    setComposeInitialAction(null);
   }, []);
   const handleRefreshFeed = useCallback(
     () => loadData(feedFilter, feedCategory, feedLocation),
@@ -1544,7 +1595,8 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
     text: string,
     location?: CampusLocation,
     images?: string[],
-    clientId?: string
+    clientId?: string,
+    replyTo?: MessageReplyPreview | null
   ) => {
     const effectiveClientId =
       clientId || `cli-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
@@ -1559,6 +1611,7 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
       status: 'sending',
       location,
       images,
+      replyTo: replyTo || undefined,
     };
 
     setConversations((prev) =>
@@ -1604,7 +1657,8 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
         text,
         location,
         images,
-        effectiveClientId
+        effectiveClientId,
+        replyTo?.id
       );
 
       setConversations((prev) =>
@@ -1617,6 +1671,7 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
                   ? {
                       ...persistedMessage,
                       isMe: true,
+                      replyTo: persistedMessage.replyTo || m.replyTo,
                       status:
                         persistedMessage.status === 'read' || m.status === 'read'
                           ? 'read'
@@ -1715,6 +1770,95 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
       }
     },
     [showToast]
+  );
+
+  const handleToggleMessageReaction = useCallback(
+    async (conversationId: string, messageId: string, emoji: string) => {
+      const uid = profile.userId;
+      if (!uid || !messageId || messageId.startsWith('cli-')) return;
+
+      const rollbackBox: { value: MessageReactionSummary[] | undefined } = { value: undefined };
+
+      setConversations((prev) =>
+        prev.map((conv) => {
+          if (conv.id !== conversationId) return conv;
+          return {
+            ...conv,
+            messages: conv.messages.map((m) => {
+              if (m.id !== messageId) return m;
+              rollbackBox.value = m.reactions;
+              const existing = m.reactions || [];
+              const found = existing.find((r) => r.emoji === emoji);
+              let next: MessageReactionSummary[];
+              if (found) {
+                const alreadyMine = found.reactedByMe ?? found.userIds.includes(uid);
+                if (alreadyMine) {
+                  const nextIds = found.userIds.filter((id) => id !== uid);
+                  next =
+                    nextIds.length > 0
+                      ? existing.map((r) =>
+                          r.emoji === emoji
+                            ? { ...r, count: nextIds.length, userIds: nextIds, reactedByMe: false }
+                            : r
+                        )
+                      : existing.filter((r) => r.emoji !== emoji);
+                } else {
+                  const nextIds = [...found.userIds, uid];
+                  next = existing.map((r) =>
+                    r.emoji === emoji
+                      ? { ...r, count: nextIds.length, userIds: nextIds, reactedByMe: true }
+                      : r
+                  );
+                }
+              } else {
+                next = [
+                  ...existing,
+                  { emoji, count: 1, userIds: [uid], reactedByMe: true },
+                ];
+              }
+              return { ...m, reactions: next.length > 0 ? next : undefined };
+            }),
+          };
+        })
+      );
+
+      try {
+        const res = await api.toggleMessageReaction(conversationId, messageId, emoji);
+        const authoritative: MessageReactionSummary[] = (res.reactions || []).map((r) => ({
+          emoji: r.emoji,
+          count: r.count,
+          userIds: r.userIds,
+          reactedByMe: r.userIds.includes(uid),
+        }));
+        setConversations((prev) =>
+          prev.map((conv) => {
+            if (conv.id !== conversationId) return conv;
+            return {
+              ...conv,
+              messages: conv.messages.map((m) =>
+                m.id === messageId
+                  ? { ...m, reactions: authoritative.length > 0 ? authoritative : undefined }
+                  : m
+              ),
+            };
+          })
+        );
+      } catch (e: any) {
+        setConversations((prev) =>
+          prev.map((conv) => {
+            if (conv.id !== conversationId) return conv;
+            return {
+              ...conv,
+              messages: conv.messages.map((m) =>
+                m.id === messageId ? { ...m, reactions: rollbackBox.value } : m
+              ),
+            };
+          })
+        );
+        showToast(e?.message || 'Unable to update reaction.', 'error');
+      }
+    },
+    [profile.userId, showToast]
   );
 
   const handleMarkChatRead = useCallback(async (chatId: string) => {
@@ -2047,8 +2191,13 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
                     onEditComment={handleEditComment}
                     onDeleteComment={handleDeleteComment}
                     onVotePoll={handleVotePoll}
+                    onAddPost={handleAddPost}
+                    onProfileUpdated={handleProfileUpdated}
+                    platformConfig={platformConfig}
                     onOpenCompose={handleOpenComposeSimple}
                     onNavigateToUpdates={handleSelectUpdates}
+                    onNavigateToCommunities={handleSelectCommunities}
+                    onNavigateToChats={handleSelectChats}
                     onReportPost={handleReportPost}
                     onViewUserProfile={handleViewUserProfile}
                     onNotify={handleNotifyDefault}
@@ -2093,12 +2242,16 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
                   {currentTab === 'chats' && (
                     <ChatsPage
                       conversations={conversations}
+                      currentUserId={profile.userId}
                       onSendMessage={handleSendMessage}
                       onEditMessage={handleEditMessage}
                       onDeleteMessage={handleDeleteMessage}
+                      onToggleReaction={handleToggleMessageReaction}
                       onMarkChatRead={handleMarkChatRead}
                       onViewUserProfile={handleViewUserProfile}
                       onRefreshChats={syncConversations}
+                      onNavigateToHome={handleSelectHome}
+                      onNavigateToCommunities={handleSelectCommunities}
                       chatsError={chatsError}
                       onRetryChats={syncConversations}
                       selectedConvId={selectedChatId}
@@ -2114,6 +2267,7 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
                       communities={communities}
                       onToggleJoin={handleToggleJoin}
                       onNavigateToChat={handleSelectChats}
+                      onNavigateToHome={handleSelectHome}
                       onViewUserProfile={handleViewUserProfile}
                       profile={profile}
                       onRefreshCommunities={handleRefreshFeed}
@@ -2206,6 +2360,7 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
             profile={profile}
             onProfileUpdated={handleProfileUpdated}
             initialLocation={composeInitialLocation}
+            initialAction={composeInitialAction}
             platformConfig={platformConfig}
           />
         )}

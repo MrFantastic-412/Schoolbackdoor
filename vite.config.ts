@@ -51,7 +51,7 @@ export default defineConfig(() => {
         clientFiles: [
           './src/main.tsx',
           './src/App.tsx',
-          './src/components/auth/WelcomeScreen.tsx',
+          './src/identity/IdentityGate.tsx',
           './src/components/auth/AuthModal.tsx',
           './src/pages/HomePage.tsx',
         ],

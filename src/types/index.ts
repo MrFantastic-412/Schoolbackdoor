@@ -228,6 +228,24 @@ export interface CampusLandmark {
   createdAt?: string;
 }
 
+export interface MessageReplyPreview {
+  id: string;
+  senderId?: string;
+  senderName: string;
+  text: string;
+  hasImages?: boolean;
+  hasLocation?: boolean;
+  locationName?: string;
+  isDeleted?: boolean;
+}
+
+export interface MessageReactionSummary {
+  emoji: string;
+  count: number;
+  userIds: string[];
+  reactedByMe?: boolean;
+}
+
 export interface Message {
   id: string;
   clientId?: string;
@@ -247,6 +265,8 @@ export interface Message {
   readAt?: string;
   location?: CampusLocation;
   images?: string[];
+  replyTo?: MessageReplyPreview;
+  reactions?: MessageReactionSummary[];
 }
 
 export interface Conversation {

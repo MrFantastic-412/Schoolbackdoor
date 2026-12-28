@@ -1465,6 +1465,42 @@ apiRouter.delete('/chats/:id/messages/:messageId', requireAuth, (req: Request, r
   }
 });
 
+apiRouter.post(
+  '/chats/:id/messages/:messageId/reactions',
+  requireAuth,
+  requireNotRestricted,
+  (req: Request, res: Response) => {
+    try {
+      const chatRow = db.prepare('SELECT type FROM chats WHERE id = ?').get(req.params.id) as
+        | { type?: string }
+        | undefined;
+      const featureKey = chatRow?.type === 'group' ? 'groups' : 'chats';
+      const featureGuard = adminControlService.checkFeatureAccess(featureKey);
+      if (!featureGuard.allowed) {
+        res.status(featureGuard.status).json({ error: featureGuard.reason });
+        return;
+      }
+
+      const result = chatService.toggleMessageReaction(
+        req.params.id,
+        req.params.messageId,
+        req.user!.id,
+        req.body?.emoji
+      );
+      res.json(result);
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      const status =
+        msg.includes('Access denied') || msg.includes('restricted')
+          ? 403
+          : msg.includes('not found')
+            ? 404
+            : 400;
+      res.status(status).json({ error: msg });
+    }
+  }
+);
+
 apiRouter.post('/chats/:id/read', requireAuth, (req: Request, res: Response) => {
   try {
     const result = chatService.markChatAsRead(req.params.id, req.user!.id);

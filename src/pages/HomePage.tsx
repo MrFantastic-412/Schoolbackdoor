@@ -12,7 +12,6 @@ import {
   Feather,
   Flag,
   Flame,
-  Heart,
   Loader2,
   MapPin,
   Megaphone,
@@ -29,6 +28,7 @@ import {
   Trash2,
   UserCheck,
   UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -37,6 +37,7 @@ import {
   FeedFilter,
   LocationFilterKey,
   Notice,
+  PlatformConfig,
   Post,
   PostComment,
   PresenceSummary,
@@ -70,6 +71,14 @@ import {
   MAX_ATTACHMENTS_POST,
 } from '../utils/imageCompression';
 import { triggerHaptic } from '../utils/haptics';
+import {
+  ComposeModalAction,
+  ComposerPrefillRequest,
+  InlinePostComposer,
+} from '../components/feed/InlinePostComposer';
+import { GuidedEmptyState } from '../components/common/GuidedEmptyState';
+import { LikeButton } from '../components/common/LikeButton';
+import { CAMPUS_PROMPT_STARTERS } from '../utils/postDrafts';
 
 const LocationViewModal = lazy(() =>
   import('../components/map/LocationViewModal').then((m) => ({ default: m.LocationViewModal }))
@@ -98,8 +107,15 @@ interface HomePageProps {
   onEditComment?: (postId: string, commentId: string, content: string) => Promise<boolean> | void;
   onDeleteComment?: (postId: string, commentId: string) => Promise<boolean> | void;
   onVotePoll?: (postId: string, optionId: string) => void;
-  onOpenCompose: () => void;
+  onAddPost?: (
+    newPost: Omit<Post, 'id' | 'timestamp' | 'likes' | 'commentsCount' | 'reposts' | 'comments'>
+  ) => Promise<boolean> | boolean | void;
+  onProfileUpdated?: (updated: StudentProfile) => void;
+  platformConfig?: PlatformConfig | null;
+  onOpenCompose: (action?: ComposeModalAction) => void;
   onNavigateToUpdates: (view?: UpdatesView) => void;
+  onNavigateToCommunities?: () => void;
+  onNavigateToChats?: () => void;
   onReportPost?: (postId: string, reason: string, details?: string) => Promise<void>;
   onViewUserProfile?: (userId: string) => void;
   onNotify?: (message: string) => void;
@@ -565,21 +581,13 @@ const PostCard: React.FC<PostCardProps> = memo(
         {/* Action Bar */}
         <div className="mt-4 pt-3 border-t border-[#171613]/8 dark:border-[#F5EFE3]/10 flex flex-wrap items-center justify-between gap-x-1 gap-y-1.5 text-xs text-[#635B52] dark:text-[#A89F95]">
           <div className="flex flex-wrap items-center gap-0.5 sm:gap-1.5">
-            <button
-              type="button"
-              onClick={() => onToggleLike(post.id)}
-              aria-label="Like post"
-              className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-xl transition-colors cursor-pointer min-h-[40px] tabular-nums whitespace-nowrap shrink-0 ${
-                post.isLiked
-                  ? 'bg-[#F6E2E6] dark:bg-[#D98BA5]/25 text-[#171613] dark:text-[#F5EFE3] font-semibold'
-                  : 'hover:text-[#171613] dark:hover:text-[#F5EFE3] hover:bg-[#E8DDCC]/50 dark:hover:bg-[#23211C]'
-              }`}
-            >
-              <Heart
-                className={`w-4 h-4 shrink-0 ${post.isLiked ? 'fill-[#D98BA5] stroke-[#D98BA5]' : ''}`}
-              />
-              <span className="font-mono">{post.likes}</span>
-            </button>
+            <LikeButton
+              isLiked={Boolean(post.isLiked)}
+              count={post.likes}
+              onToggle={() => onToggleLike(post.id)}
+              size="md"
+              variant="pill"
+            />
 
             <button
               type="button"
@@ -1218,8 +1226,13 @@ export const HomePage: React.FC<HomePageProps> = memo(({
   onEditComment,
   onDeleteComment,
   onVotePoll,
+  onAddPost,
+  onProfileUpdated,
+  platformConfig,
   onOpenCompose,
   onNavigateToUpdates,
+  onNavigateToCommunities,
+  onNavigateToChats,
   onReportPost,
   onViewUserProfile,
   onNotify,
@@ -1250,6 +1263,12 @@ export const HomePage: React.FC<HomePageProps> = memo(({
   const activeFilter = controlledFilter ?? localFilter;
   const activeCategory = controlledCategory ?? localCategory;
   const activeLocation = controlledLocation ?? localLocation;
+
+  const [composerPrefill, setComposerPrefill] = useState<ComposerPrefillRequest | null>(null);
+  const triggerComposerPrefill = useCallback((text: string = '', tag?: string) => {
+    triggerHaptic('tap');
+    setComposerPrefill({ id: Date.now(), text, tag });
+  }, []);
 
   const [isLocationMenuOpen, setIsLocationMenuOpen] = useState(false);
   const [isDetectingArea, setIsDetectingArea] = useState(false);
@@ -1892,39 +1911,17 @@ export const HomePage: React.FC<HomePageProps> = memo(({
             </GlassCard>
           )}
 
-          {/* Soft-Square Frosted "What's on your mind?" Composer Bar */}
-          <div
-            onClick={() => {
-              triggerHaptic('tap');
-              onOpenCompose();
-            }}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                triggerHaptic('tap');
-                onOpenCompose();
-              }
-            }}
-            className="glass-cream rounded-2xl px-3.5 py-2.5 flex items-center gap-3 cursor-pointer hover:bg-[#FFFCF7]/95 dark:hover:bg-[#23211C] transition-all group"
-          >
-            <UserAvatar
-              name={profile.name}
-              initials={profile.avatarInitials || 'SB'}
-              bg={profile.avatarBg}
-              avatarUrl={profile.avatarUrl}
-              avatarThumbUrl={profile.avatarThumbUrl}
-              size="md"
-              className="w-9 h-9"
-            />
-            <div className="flex-1 text-xs md:text-sm text-[#635B52] dark:text-[#A89F95] group-hover:text-[#171613] dark:group-hover:text-[#F5EFE3] transition-colors truncate">
-              What&apos;s on your mind? Share a story, meme, photo, or discussion...
-            </div>
-            <span className="glass-pink text-[#171613] w-9 h-9 rounded-xl flex items-center justify-center shrink-0">
-              <Feather className="w-4 h-4" />
-            </span>
-          </div>
+          {/* Inline Post Composer with Auto-Saved Drafts */}
+          <InlinePostComposer
+            profile={profile}
+            platformConfig={platformConfig}
+            isAuthenticated={signedIn}
+            onAddPost={onAddPost}
+            onOpenComposeModal={onOpenCompose}
+            onProfileUpdated={onProfileUpdated}
+            onRequireAuth={onRequireAuth}
+            prefillRequest={composerPrefill}
+          />
 
           {/* Feed Categories + Location Filter Controls */}
           <div className="flex flex-col gap-2.5">
@@ -2235,18 +2232,77 @@ export const HomePage: React.FC<HomePageProps> = memo(({
             {isLoading && filteredPosts.length === 0 ? (
               <FeedSkeleton count={3} />
             ) : filteredPosts.length === 0 && !feedError ? (
-              <GlassCard tone="subtle" padding="lg" className="text-center text-xs text-[#635B52] dark:text-[#A89F95] flex flex-col items-center gap-2">
-                <span>No posts matched this feed view yet. Start the conversation!</span>
-                {activeLocation !== 'all' && (
-                  <GlassButton
-                    variant="glass"
-                    size="sm"
-                    onClick={() => handleSelectLocationFilter('all')}
-                  >
-                    Show All Locations
-                  </GlassButton>
-                )}
-              </GlassCard>
+              activeFilter !== 'all' || activeLocation !== 'all' || posts.length > 0 ? (
+                <GuidedEmptyState
+                  icon={<Compass className="w-5 h-5" />}
+                  title="No posts match this view yet"
+                  description="Nothing has been posted under this filter or location yet. Reset your filters to view the full campus feed, or kick off a thread here."
+                  primaryAction={{
+                    label: 'Write a Post',
+                    icon: <Feather className="w-3.5 h-3.5" />,
+                    onClick: () => triggerComposerPrefill(''),
+                  }}
+                  secondaryActions={[
+                    ...(activeFilter !== 'all' || activeLocation !== 'all'
+                      ? [
+                          {
+                            label: 'Show All Posts',
+                            variant: 'glass' as const,
+                            onClick: () => {
+                              if (activeFilter !== 'all') {
+                                if (onFilterChange) onFilterChange('all');
+                                else setLocalFilter('all');
+                              }
+                              if (activeLocation !== 'all') {
+                                handleSelectLocationFilter('all');
+                              }
+                            },
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
+              ) : (
+                <GuidedEmptyState
+                  icon={<Feather className="w-5 h-5" />}
+                  title="Welcome to Schoolbackdoor — start the campus feed"
+                  description="The feed is fresh and ready for real student updates. Pick a starter below to draft a post right above, or explore communities and direct chats."
+                  promptStarters={CAMPUS_PROMPT_STARTERS.map((item) => ({
+                    id: item.id,
+                    label: item.label,
+                    preview: item.prompt,
+                    onSelect: () => triggerComposerPrefill(item.prompt, item.tag),
+                  }))}
+                  primaryAction={{
+                    label: 'Write a Post',
+                    icon: <Feather className="w-3.5 h-3.5" />,
+                    onClick: () => triggerComposerPrefill(''),
+                  }}
+                  secondaryActions={[
+                    ...(onNavigateToCommunities
+                      ? [
+                          {
+                            label: 'Create or Join a Community',
+                            variant: 'glass' as const,
+                            icon: <Users className="w-3.5 h-3.5" />,
+                            onClick: onNavigateToCommunities,
+                          },
+                        ]
+                      : []),
+                    ...(onNavigateToChats
+                      ? [
+                          {
+                            label: 'Start a Chat',
+                            variant: 'glass' as const,
+                            icon: <MessageCircle className="w-3.5 h-3.5" />,
+                            onClick: onNavigateToChats,
+                          },
+                        ]
+                      : []),
+                  ]}
+                  footnote="Drafts save automatically on this device. Published posts expire after 72 hours."
+                />
+              )
             ) : (
               filteredPosts.map((post) => (
                 <PostCard
