@@ -2,8 +2,9 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-serif: "Newsreader", Georgia, Cambria, "Times New Roman", Times, serif;
-  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-serif: "Courier Prime", "Courier New", Courier, monospace;
+  --font-sans: "Courier Prime", "Courier New", Courier, monospace;
+  --font-mono: "Courier Prime", "Courier New", Courier, monospace;
 
   /* Mandatory Schoolbackdoor Color System */
   --color-cream: #F5EFE3;

@@ -1091,7 +1091,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <div className="text-2xl font-serif font-bold text-[#171613] dark:text-[#F5EFE3] tabular-nums leading-tight">
                       {stats.users.total.toLocaleString()}
                     </div>
-                    <div className="text-[11px] text-[#9E4B68] dark:text-[#E5A4BA] font-medium tabular-nums truncate">
+                    <div className="text-[11px] text-[#9E4B68] dark:text-[#E5A4BA] font-medium tabular-nums leading-snug">
                       {stats.users.onlineTotal ?? 0} online · DAU {stats.users.dau ?? 0}
                     </div>
                   </div>
@@ -1106,7 +1106,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <div className="text-2xl font-serif font-bold text-[#171613] dark:text-[#F5EFE3] tabular-nums leading-tight">
                       {stats.content.posts.toLocaleString()}
                     </div>
-                    <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] tabular-nums truncate">
+                    <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] tabular-nums leading-snug">
                       +{stats.content.posts24h ?? 0} in 24h · {stats.content.comments} replies
                     </div>
                   </div>
@@ -1121,7 +1121,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <div className="text-2xl font-serif font-bold text-[#171613] dark:text-[#F5EFE3] tabular-nums leading-tight">
                       {moderators.length} mod{moderators.length === 1 ? '' : 's'}
                     </div>
-                    <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] tabular-nums truncate">
+                    <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] tabular-nums leading-snug">
                       {stats.content.communities} communities · {stats.content.messages.toLocaleString()} msgs
                     </div>
                   </div>
@@ -1136,7 +1136,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <div className="text-2xl font-serif font-bold text-[#171613] dark:text-[#F5EFE3] tabular-nums leading-tight">
                       {storage ? formatBytes(storage.totalUsedBytes) : stats.storage.totalFormatted}
                     </div>
-                    <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] tabular-nums truncate">
+                    <div className="text-[11px] text-[#635B52] dark:text-[#A89F95] tabular-nums leading-snug">
                       {storage ? `${storage.usagePercent}% of ${storage.quotaGb} GB` : 'SQLite WAL Active'}
                     </div>
                   </div>

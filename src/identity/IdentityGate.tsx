@@ -201,7 +201,7 @@ export function IdentityGate({ children }: IdentityGateProps) {
                 I already have an account
               </GlassButton>
             </div>
-            <p className="text-[11px] text-[#635B52] dark:text-[#A89F95]">
+            <p className="text-[11px] leading-relaxed text-balance text-[#635B52] dark:text-[#A89F95]">
               Continue creates a new account. No email or phone number is needed.
             </p>
           </div>

@@ -279,7 +279,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               <div className="w-full max-w-lg grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-2 my-4 py-3 border-y border-[#171613]/8 dark:border-[#F5EFE3]/10 text-center tabular-nums">
                 <div>
                   <div className="font-serif text-lg font-bold text-[#171613] dark:text-[#F5EFE3]">
-                    {profile.dispatchesCount ?? myPosts.length}
+                    {fetchedMyPosts !== null
+                      ? myPosts.length
+                      : Math.max(profile.dispatchesCount ?? 0, myPosts.length)}
                   </div>
                   <div className="text-[11px] text-[#635B52] dark:text-[#A89F95]">Posts</div>
                 </div>

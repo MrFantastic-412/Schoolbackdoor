@@ -159,11 +159,14 @@ const renderCompliancePage = (title: string, badge: string, bodyHtml: string) =>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="index, follow" />
   <title>${escapeHtml(title)} — Schoolbackdoor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet" />
   <style>
     :root { color-scheme: light; }
     * { box-sizing: border-box; }
     body {
-      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0; font-family: "Courier Prime", "Courier New", Courier, monospace;
       background: #F5EFE3; color: #171613; line-height: 1.6;
     }
     .wrap { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; }
@@ -174,8 +177,8 @@ const renderCompliancePage = (title: string, badge: string, bodyHtml: string) =>
     .nav a { color: #171613; text-decoration: none; padding: 6px 10px; border-radius: 999px; border: 1px solid rgba(23,22,19,0.14); background: #FFFCF7; }
     .card { background: #FFFCF7; border: 1px solid rgba(23,22,19,0.12); border-radius: 20px; padding: 24px; box-shadow: 0 8px 24px rgba(23,22,19,0.04); }
     .badge { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; padding: 4px 10px; border-radius: 999px; background: #F6E2E6; color: #8F3E5B; margin-bottom: 10px; }
-    h1 { margin: 0 0 12px; font-size: 28px; line-height: 1.2; font-family: Georgia, serif; }
-    h2 { margin: 22px 0 8px; font-size: 18px; font-family: Georgia, serif; }
+    h1 { margin: 0 0 12px; font-size: 28px; line-height: 1.2; font-family: "Courier Prime", "Courier New", Courier, monospace; }
+    h2 { margin: 22px 0 8px; font-size: 18px; font-family: "Courier Prime", "Courier New", Courier, monospace; }
     p, li { font-size: 14px; color: #3A352E; }
     ul { padding-left: 20px; }
     .field { margin-bottom: 14px; }

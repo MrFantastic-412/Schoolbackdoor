@@ -671,19 +671,33 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
       },
       onMessageUpdated: (updated: any) => {
         if (!updated?.chatId || !updated?.id) return;
+        const rawText = typeof updated.text === 'string' ? updated.text.trim() : '';
+        const replySnippet = rawText.length > 140 ? `${rawText.slice(0, 137)}...` : rawText;
         setConversations((prev) =>
           prev.map((c) => {
             if (c.id !== updated.chatId) return c;
-            const nextMsgs = c.messages.map((m) =>
-              m.id === updated.id
-                ? {
-                    ...m,
-                    text: updated.text,
-                    mentions: updated.mentions,
-                    isEdited: true,
-                  }
-                : m
-            );
+            const nextMsgs = c.messages.map((m) => {
+              let nextMsg = m;
+              if (m.id === updated.id) {
+                nextMsg = {
+                  ...nextMsg,
+                  text: updated.text,
+                  mentions: updated.mentions,
+                  isEdited: true,
+                };
+              }
+              const reply = nextMsg.replyTo;
+              if (reply && reply.id === updated.id && !reply.isDeleted) {
+                nextMsg = {
+                  ...nextMsg,
+                  replyTo: {
+                    ...reply,
+                    text: replySnippet,
+                  },
+                };
+              }
+              return nextMsg;
+            });
             const lastMsg = nextMsgs[nextMsgs.length - 1];
             return {
               ...c,
@@ -695,11 +709,30 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
         );
       },
       onMessageDeleted: (deleted: any) => {
-        if (!deleted?.chatId || !deleted?.deletedMessageId) return;
+        const deletedId = deleted?.deletedMessageId || deleted?.id;
+        if (!deleted?.chatId || !deletedId) return;
         setConversations((prev) =>
           prev.map((c) => {
             if (c.id !== deleted.chatId) return c;
-            const nextMsgs = c.messages.filter((m) => m.id !== deleted.deletedMessageId);
+            const nextMsgs = c.messages
+              .filter((m) => m.id !== deletedId)
+              .map((m) => {
+                const reply = m.replyTo;
+                if (reply && reply.id === deletedId) {
+                  return {
+                    ...m,
+                    replyTo: {
+                      ...reply,
+                      text: '',
+                      hasImages: false,
+                      hasLocation: false,
+                      locationName: undefined,
+                      isDeleted: true,
+                    },
+                  };
+                }
+                return m;
+              });
             const newest = nextMsgs[nextMsgs.length - 1];
             return {
               ...c,
@@ -1718,14 +1751,25 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
     async (conversationId: string, messageId: string, text: string): Promise<boolean> => {
       try {
         const updated = await api.editMessage(conversationId, messageId, text);
+        const rawText = typeof updated.text === 'string' ? updated.text.trim() : '';
+        const replySnippet = rawText.length > 140 ? `${rawText.slice(0, 137)}...` : rawText;
         setConversations((prev) =>
           prev.map((conv) => {
             if (conv.id !== conversationId) return conv;
-            const nextMessages = conv.messages.map((m) =>
-              m.id === messageId
-                ? { ...m, text: updated.text, mentions: updated.mentions, isEdited: true }
-                : m
-            );
+            const nextMessages = conv.messages.map((m) => {
+              let nextMsg = m;
+              if (m.id === messageId) {
+                nextMsg = { ...nextMsg, text: updated.text, mentions: updated.mentions, isEdited: true };
+              }
+              const reply = nextMsg.replyTo;
+              if (reply && reply.id === messageId && !reply.isDeleted) {
+                nextMsg = {
+                  ...nextMsg,
+                  replyTo: { ...reply, text: replySnippet },
+                };
+              }
+              return nextMsg;
+            });
             const newest = nextMessages[nextMessages.length - 1];
             return {
               ...conv,
@@ -1751,7 +1795,25 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
         setConversations((prev) =>
           prev.map((conv) => {
             if (conv.id !== conversationId) return conv;
-            const nextMessages = conv.messages.filter((m) => m.id !== messageId);
+            const nextMessages = conv.messages
+              .filter((m) => m.id !== messageId)
+              .map((m) => {
+                const reply = m.replyTo;
+                if (reply && reply.id === messageId) {
+                  return {
+                    ...m,
+                    replyTo: {
+                      ...reply,
+                      text: '',
+                      hasImages: false,
+                      hasLocation: false,
+                      locationName: undefined,
+                      isDeleted: true,
+                    },
+                  };
+                }
+                return m;
+              });
             const newest = nextMessages[nextMessages.length - 1];
             return {
               ...conv,

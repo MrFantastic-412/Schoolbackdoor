@@ -81,4 +81,15 @@ export const blockService = {
     `).get(userA, userB, userB, userA);
     return Boolean(row);
   },
+
+  getBlockedUserIds(userId: string): Set<string> {
+    const blocked = new Set<string>();
+    const rows = db
+      .prepare('SELECT blocker_id, blocked_id FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?')
+      .all(userId, userId) as Array<{ blocker_id: string; blocked_id: string }>;
+    for (const r of rows) {
+      blocked.add(r.blocker_id === userId ? r.blocked_id : r.blocker_id);
+    }
+    return blocked;
+  },
 };

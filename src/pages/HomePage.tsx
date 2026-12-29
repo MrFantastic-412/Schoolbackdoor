@@ -1271,6 +1271,18 @@ export const HomePage: React.FC<HomePageProps> = memo(({
   }, []);
 
   const [isLocationMenuOpen, setIsLocationMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isLocationMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsLocationMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isLocationMenuOpen]);
+
   const [isDetectingArea, setIsDetectingArea] = useState(false);
   const [isUpdatingLocationConsent, setIsUpdatingLocationConsent] = useState(false);
   const { savedLocations } = useSavedLocations();
@@ -2215,6 +2227,7 @@ export const HomePage: React.FC<HomePageProps> = memo(({
               variant="pink"
               activeId={activeFilter}
               onChange={(val) => handleSelectFilter(val as FeedFilter)}
+              className="flex-nowrap w-max min-w-full"
               items={[
                 { id: 'all', label: 'All Posts' },
                 { id: 'general', label: 'General & Vibes' },

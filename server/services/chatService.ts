@@ -154,6 +154,25 @@ function fetchRepliesAndReactionsBatch(
   return { replyMap, reactionsByMessage };
 }
 
+function filterReactionsForBlocked(
+  reactions: MessageReactionSummary[],
+  blockedUserIds: Set<string>
+): MessageReactionSummary[] {
+  if (blockedUserIds.size === 0) return reactions;
+  const filtered: MessageReactionSummary[] = [];
+  for (const r of reactions) {
+    const userIds = r.userIds.filter((uid) => !blockedUserIds.has(uid));
+    if (userIds.length > 0) {
+      filtered.push({
+        emoji: r.emoji,
+        count: userIds.length,
+        userIds,
+      });
+    }
+  }
+  return filtered;
+}
+
 export const chatService = {
   /**
    * Purges chat messages older than 72 hours from the database
@@ -301,13 +320,7 @@ export const chatService = {
     }
 
     // Resolve all bidirectional blocks for viewer so blocked users' messages never surface in group chats or unread counts
-    const blockedUserIds = new Set<string>();
-    const bRows = db
-      .prepare('SELECT blocker_id, blocked_id FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?')
-      .all(userId, userId) as Array<{ blocker_id: string; blocked_id: string }>;
-    for (const b of bRows) {
-      blockedUserIds.add(b.blocker_id === userId ? b.blocked_id : b.blocker_id);
-    }
+    const blockedUserIds = blockService.getBlockedUserIds(userId);
 
     // Genuine online visibility check (honors partner's show_online_status setting)
     const onlineUserIds = presenceService.getVisibleOnlineUserIds(Array.from(allOtherUserIds));
@@ -508,7 +521,8 @@ export const chatService = {
       messages.map((m) => m.text),
       { viewerId: userId, chatId }
     );
-    const { replyMap, reactionsByMessage } = fetchRepliesAndReactionsBatch(messages, userId);
+    const blockedUserIds = blockService.getBlockedUserIds(userId);
+    const { replyMap, reactionsByMessage } = fetchRepliesAndReactionsBatch(messages, userId, blockedUserIds);
 
     // Mark chat as read for recipient and notify direct-chat senders if any incoming messages were unread
     this._markConversationReadInternal(chatId, userId, membership.type);
@@ -614,7 +628,8 @@ export const chatService = {
       chronological.map((m) => m.text),
       { viewerId: userId, chatId }
     );
-    const { replyMap, reactionsByMessage } = fetchRepliesAndReactionsBatch(chronological, userId);
+    const blockedUserIds = blockService.getBlockedUserIds(userId);
+    const { replyMap, reactionsByMessage } = fetchRepliesAndReactionsBatch(chronological, userId, blockedUserIds);
 
     if (safeOffset === 0) {
       this._markConversationReadInternal(chatId, userId, membership.type);
@@ -770,7 +785,8 @@ export const chatService = {
             });
           }
         }
-        const { replyMap, reactionsByMessage } = fetchRepliesAndReactionsBatch([existing], senderId);
+        const blockedUserIds = blockService.getBlockedUserIds(senderId);
+        const { replyMap, reactionsByMessage } = fetchRepliesAndReactionsBatch([existing], senderId, blockedUserIds);
         const isMe = existing.sender_id === senderId;
         const isReadInDirect = senderRow.chat_type === 'direct' && Boolean(existing.read_at);
         const reactions = reactionsByMessage.get(existing.id);
@@ -923,7 +939,29 @@ export const chatService = {
 
       // Real-time broadcast to already-resolved participants (avoids re-querying chat_participants)
       if (recipientIds.length > 0) {
-        sseManager.broadcastToUsers(recipientIds, 'message:new', messagePayload);
+        const replyAuthorId = broadcastReplyPreview?.senderId;
+        if (replyAuthorId) {
+          const withReply: string[] = [];
+          const withoutReply: string[] = [];
+          for (const rid of recipientIds) {
+            if (rid !== replyAuthorId && blockService.isBlockedEitherWay(rid, replyAuthorId)) {
+              withoutReply.push(rid);
+            } else {
+              withReply.push(rid);
+            }
+          }
+          if (withReply.length > 0) {
+            sseManager.broadcastToUsers(withReply, 'message:new', messagePayload);
+          }
+          if (withoutReply.length > 0) {
+            sseManager.broadcastToUsers(withoutReply, 'message:new', {
+              ...messagePayload,
+              replyTo: undefined,
+            });
+          }
+        } else {
+          sseManager.broadcastToUsers(recipientIds, 'message:new', messagePayload);
+        }
 
         const defaultTitle =
           senderRow.chat_type === 'direct'
@@ -1068,11 +1106,11 @@ export const chatService = {
         isLatest: latestMsg?.id === messageId,
       };
 
-      sseManager.broadcastToUsers(
-        participants.map((p) => p.user_id),
-        'message:updated',
-        payload
-      );
+      const visibleParticipantIds = participants
+        .map((p) => p.user_id)
+        .filter((pid) => pid === userId || !blockService.isBlockedEitherWay(pid, userId));
+
+      sseManager.broadcastToUsers(visibleParticipantIds, 'message:updated', payload);
 
       return payload;
     });
@@ -1100,7 +1138,10 @@ export const chatService = {
     }
 
     const res = runInTransaction(() => {
-      db.prepare('DELETE FROM messages WHERE id = ?').run(messageId);
+      db.prepare(
+        'UPDATE messages SET deleted_at = CURRENT_TIMESTAMP, text = NULL, location_json = NULL, images_json = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
+      ).run(messageId);
+      db.prepare('DELETE FROM message_reactions WHERE message_id = ?').run(messageId);
       mentionService.deleteNotificationsBySource('msg', messageId);
 
       const latest = db
@@ -1122,11 +1163,19 @@ export const chatService = {
         .prepare('SELECT user_id FROM chat_participants WHERE chat_id = ?')
         .all(chatId) as Array<{ user_id: string }>;
 
-      sseManager.broadcastToUsers(
-        participants.map((p) => p.user_id),
-        'message:deleted',
-        { id: messageId, chatId, nextLastMessage }
-      );
+      const visibleParticipantIds = participants
+        .map((p) => p.user_id)
+        .filter(
+          (pid) =>
+            pid === existing.sender_id || !blockService.isBlockedEitherWay(pid, existing.sender_id)
+        );
+
+      sseManager.broadcastToUsers(visibleParticipantIds, 'message:deleted', {
+        id: messageId,
+        deletedMessageId: messageId,
+        chatId,
+        nextLastMessage,
+      });
 
       return { success: true, deletedMessageId: messageId, chatId, nextLastMessage };
     });
@@ -1214,25 +1263,31 @@ export const chatService = {
         .prepare('SELECT user_id FROM chat_participants WHERE chat_id = ?')
         .all(chatId) as Array<{ user_id: string }>;
 
-      sseManager.broadcastToUsers(
-        participants.map((p) => p.user_id),
-        'message:reaction',
-        {
+      for (const p of participants) {
+        if (p.user_id !== userId && blockService.isBlockedEitherWay(p.user_id, userId)) {
+          continue;
+        }
+        const recipientBlocked = blockService.getBlockedUserIds(p.user_id);
+        const filteredForRecipient = filterReactionsForBlocked(broadcastReactions, recipientBlocked);
+        sseManager.broadcastToUser(p.user_id, 'message:reaction', {
           chatId,
           messageId,
           emoji: cleanEmoji,
           action,
           actorUserId: userId,
-          reactions: broadcastReactions,
-        }
-      );
+          reactions: filteredForRecipient,
+        });
+      }
+
+      const actorBlocked = blockService.getBlockedUserIds(userId);
+      const visibleForActor = filterReactionsForBlocked(broadcastReactions, actorBlocked);
 
       return {
         chatId,
         messageId,
         emoji: cleanEmoji,
         action,
-        reactions: broadcastReactions.map((r) => ({
+        reactions: visibleForActor.map((r) => ({
           ...r,
           reactedByMe: r.userIds.includes(userId),
         })),

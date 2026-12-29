@@ -1,5 +1,6 @@
 import 'tsx/esm';
 import express from 'express';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -75,6 +76,7 @@ async function startServer() {
   presenceSweepInterval.unref();
 
   const app = createServerApp();
+  const server = http.createServer(app);
 
   // Mount Vite middleware in development or static dist/ SPA in production
   if (!isProduction) {
@@ -84,6 +86,7 @@ async function startServer() {
         middlewareMode: true,
         host: '0.0.0.0',
         port: PORT,
+        hmr: process.env.DISABLE_HMR !== 'true' ? { server } : false,
       },
       appType: 'spa',
     });
@@ -102,7 +105,7 @@ async function startServer() {
 
   app.use(jsonErrorMiddleware);
 
-  const server = app.listen(PORT, '0.0.0.0', () => {
+  server.listen(PORT, '0.0.0.0', () => {
     logger.info('Server', `Schoolbackdoor Server running on http://0.0.0.0:${PORT}`);
   });
   server.keepAliveTimeout = 65000;
