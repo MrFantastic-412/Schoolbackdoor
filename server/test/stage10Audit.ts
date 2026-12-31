@@ -56,6 +56,42 @@ function solvePow(nonce: string, difficulty: number): string {
   }
 }
 
+function extractCookieFromResponse(res: Response, name: string): string {
+  const rawList: string[] =
+    typeof (res.headers as any).getSetCookie === 'function'
+      ? (res.headers as any).getSetCookie()
+      : [res.headers.get('set-cookie') || ''];
+  for (const raw of rawList) {
+    const pair = String(raw || '').split(';')[0];
+    const eq = pair.indexOf('=');
+    if (eq > 0 && pair.slice(0, eq).trim() === name) {
+      return decodeURIComponent(pair.slice(eq + 1).trim());
+    }
+  }
+  return '';
+}
+
+async function generateDeviceKeyPair(): Promise<{ keyPair: crypto.webcrypto.CryptoKeyPair; publicKey: string }> {
+  const keyPair = (await crypto.webcrypto.subtle.generateKey(
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    true,
+    ['sign', 'verify']
+  )) as crypto.webcrypto.CryptoKeyPair;
+  const spki = Buffer.from(await crypto.webcrypto.subtle.exportKey('spki', keyPair.publicKey));
+  return { keyPair, publicKey: spki.toString('base64url') };
+}
+
+async function signDeviceChallenge(keyPair: crypto.webcrypto.CryptoKeyPair, challenge: string): Promise<string> {
+  const sig = Buffer.from(
+    await crypto.webcrypto.subtle.sign(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      keyPair.privateKey,
+      Buffer.from(challenge, 'utf8')
+    )
+  );
+  return sig.toString('base64url');
+}
+
 async function waitForServer(port: number, timeoutMs = 15000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
@@ -136,40 +172,89 @@ async function runStage10Audit() {
     const anonPurgeRes = await fetch(`${base}/api/chats/maintenance/purge-expired`, { method: 'POST' });
     assert(anonPurgeRes.status === 401, 'Protected /api/chats/maintenance/purge-expired from unauthenticated calls');
 
-    // 3. Register real student via HTTP (with privacy-preserving PoW challenge & recovery codes)
+    // 3. Verify retired student password signup/login return 404, then bootstrap real device-key student identity
     const uniq = Date.now().toString().slice(-5);
+    const retiredRegRes = await fetch(`${base}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: `@audit_${uniq}`, password: 'AuditPassword2026!' }),
+    });
+    assert(retiredRegRes.status === 404, 'Retired member password signup POST /api/auth/register returns 404');
+
+    const retiredLoginRes = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: `@audit_${uniq}`, password: 'AuditPassword2026!' }),
+    });
+    assert(retiredLoginRes.status === 404, 'Retired member password login POST /api/auth/login returns 404');
+
     const chalRes = await fetch(`${base}/api/auth/challenge`);
     const chalJson = (await chalRes.json()) as { challengeId: string; nonce: string; difficulty: number };
     assert(chalRes.status === 200 && Boolean(chalJson.challengeId && chalJson.nonce), 'Issued PoW signup challenge without PII');
     const powSolution = solvePow(chalJson.nonce, chalJson.difficulty);
 
-    const regRes = await fetch(`${base}/api/auth/register`, {
+    const { keyPair, publicKey } = await generateDeviceKeyPair();
+    const idChalRes = await fetch(`${base}/api/identity/challenge`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ purpose: 'bootstrap', publicKey }),
+    });
+    const idChalJson = (await idChalRes.json()) as { challengeId: string; challenge: string };
+    assert(
+      idChalRes.status === 201 && Boolean(idChalJson.challengeId && idChalJson.challenge),
+      'Issued cryptographic device identity bootstrap challenge'
+    );
+    const bootSig = await signDeviceChallenge(keyPair, idChalJson.challenge);
+
+    const bootRes = await fetch(`${base}/api/identity/bootstrap`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        username: `@audit_${uniq}`,
-        password: 'AuditPassword2026!',
-        confirmPassword: 'AuditPassword2026!',
-        acceptTerms: true,
-        name: 'Audit Student',
-        department: 'CSC',
+        challengeId: idChalJson.challengeId,
+        challenge: idChalJson.challenge,
+        signature: bootSig,
+        publicKey,
+        deviceLabel: 'Stage10 Audit Device',
         botChallengeId: chalJson.challengeId,
         botChallengeNonce: chalJson.nonce,
         botChallengeSolution: powSolution,
       }),
     });
-    const regJson = (await regRes.json()) as any;
+    const bootJson = (await bootRes.json()) as any;
+    const studentToken = extractCookieFromResponse(bootRes, 'sb_id_access');
     assert(
-      regRes.status === 201 &&
-        Boolean(regJson.token) &&
-        Array.isArray(regJson.recoveryCodes) &&
-        regJson.recoveryCodes.length === 10,
-      'Student registered with PoW, received session token and 10 single-use recovery codes once'
+      bootRes.status === 201 && Boolean(studentToken) && Boolean(bootJson.user?.id) && Boolean(bootJson.deviceId),
+      'Student bootstrapped with ECDSA P-256 device key + PoW and received HttpOnly identity session cookie'
     );
-    assert(regJson.user?.verification_code === undefined, 'Legacy verification_code NOT leaked in production registration response');
+    assert(bootJson.user?.verification_code === undefined, 'Legacy verification_code NOT leaked in production bootstrap response');
+    assert(bootJson.tokens === undefined, 'Raw identity tokens NOT leaked in JSON response body');
+
+    // Step-up signed generation of 10 single-use recovery codes
+    const stepUpRes = await fetch(`${base}/api/identity/challenge`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ purpose: 'step_up', deviceId: bootJson.deviceId }),
+    });
+    const stepUpJson = (await stepUpRes.json()) as { challengeId: string; challenge: string };
+    const stepUpSig = await signDeviceChallenge(keyPair, stepUpJson.challenge);
+    const genCodesRes = await fetch(`${base}/api/identity/recovery-codes`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${studentToken}`,
+      },
+      body: JSON.stringify({ challengeId: stepUpJson.challengeId, signature: stepUpSig }),
+    });
+    const genCodesJson = (await genCodesRes.json()) as any;
+    assert(
+      genCodesRes.status === 201 &&
+        Array.isArray(genCodesJson.recoveryCodes) &&
+        genCodesJson.recoveryCodes.length === 10,
+      'Step-up signed request generated 10 single-use recovery codes once'
+    );
 
     const rcStatusRes = await fetch(`${base}/api/auth/recovery-codes/status`, {
-      headers: { Authorization: `Bearer ${regJson.token}` },
+      headers: { Authorization: `Bearer ${studentToken}` },
     });
     const rcStatusJson = (await rcStatusRes.json()) as any;
     assert(
@@ -181,7 +266,7 @@ async function runStage10Audit() {
 
     // 4. Student cannot access admin dashboard & obsolete payment endpoints are removed
     const studentAdminRes = await fetch(`${base}/api/admin/dashboard`, {
-      headers: { Authorization: `Bearer ${regJson.token}` },
+      headers: { Authorization: `Bearer ${studentToken}` },
     });
     assert(studentAdminRes.status === 403, 'RBAC blocks normal student from /api/admin/dashboard');
 
@@ -189,7 +274,7 @@ async function runStage10Audit() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${regJson.token}`,
+        Authorization: `Bearer ${studentToken}`,
       },
       body: JSON.stringify({ reference: 'SB-FAKE-123' }),
     });
@@ -200,7 +285,7 @@ async function runStage10Audit() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${regJson.token}`,
+        Authorization: `Bearer ${studentToken}`,
       },
       body: JSON.stringify({
         dataUrl: `data:image/svg+xml;base64,${Buffer.from('<svg onload="alert(1)"/>').toString('base64')}`,
@@ -213,7 +298,7 @@ async function runStage10Audit() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${regJson.token}`,
+        Authorization: `Bearer ${studentToken}`,
       },
       body: JSON.stringify({ dataUrl: `data:image/png;base64,${tinyPngBase64}` }),
     });
@@ -231,7 +316,7 @@ async function runStage10Audit() {
     const legacyForgotRes = await fetch(`${base}/api/auth/forgot-password`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: `@audit_${uniq}` }),
+      body: JSON.stringify({ username: bootJson.user.handle }),
     });
     assert(legacyForgotRes.status === 404, 'Removed legacy /api/auth/forgot-password returns 404');
 
@@ -239,7 +324,7 @@ async function runStage10Audit() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        username: `@audit_${uniq}`,
+        username: bootJson.user.handle,
         recoveryCode: 'AAAA-BBBB-CCCC-DDDD',
         newPassword: 'AuditResetPassword2026!',
         confirmPassword: 'AuditResetPassword2026!',
@@ -253,13 +338,13 @@ async function runStage10Audit() {
     );
 
     // 7. Admin login (@THEBACKDOOR + ADMIN_PASSWORD env secret) & RBAC verification over HTTP
-    const adminLoginRes = await fetch(`${base}/api/auth/login`, {
+    const adminLoginRes = await fetch(`${base}/api/staff/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: '@THEBACKDOOR', password: auditAdminPassword }),
     });
     const adminLoginJson = (await adminLoginRes.json()) as any;
-    assert(adminLoginRes.status === 200 && Boolean(adminLoginJson.token), 'Admin @THEBACKDOOR authenticated via env secret over HTTP session');
+    assert(adminLoginRes.status === 200 && Boolean(adminLoginJson.token), 'Admin @THEBACKDOOR authenticated via /api/staff/auth/login over HTTP session');
 
     const adminDashRes = await fetch(`${base}/api/admin/dashboard`, {
       headers: { Authorization: `Bearer ${adminLoginJson.token}` },
@@ -288,7 +373,7 @@ async function runStage10Audit() {
       headers: {
         Origin: 'https://evil-attacker.example.com',
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${regJson.token}`,
+        Authorization: `Bearer ${studentToken}`,
       },
       body: JSON.stringify({ content: 'Cross-origin CSRF attempt' }),
     });
@@ -299,7 +384,7 @@ async function runStage10Audit() {
       headers: {
         'Sec-Fetch-Site': 'cross-site',
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${regJson.token}`,
+        Authorization: `Bearer ${studentToken}`,
       },
       body: JSON.stringify({ content: 'Cross-site Sec-Fetch-Site CSRF attempt' }),
     });
@@ -309,7 +394,7 @@ async function runStage10Audit() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
-        Authorization: `Bearer ${regJson.token}`,
+        Authorization: `Bearer ${studentToken}`,
       },
       body: 'content=simple-form-csrf',
     });
@@ -320,7 +405,7 @@ async function runStage10Audit() {
 
     const ticketRes = await fetch(`${base}/api/realtime/ticket`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${regJson.token}` },
+      headers: { Authorization: `Bearer ${studentToken}` },
     });
     const ticketJson = (await ticketRes.json()) as any;
     assert(ticketRes.status === 200 && Boolean(ticketJson.ticket), 'Authenticated POST /api/realtime/ticket returns one-time ticket');
@@ -343,11 +428,31 @@ async function runStage10Audit() {
       assert(checkRes.status === 404, `Obsolete payment route ${r.method} ${r.path} removed (404)`);
     }
 
+    const preTermsPostRes = await fetch(`${base}/api/posts`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${studentToken}`,
+      },
+      body: JSON.stringify({ content: 'Post before accepting terms' }),
+    });
+    assert(preTermsPostRes.status === 403, 'Fresh device identity must accept Terms before posting UGC (403)');
+
+    const acceptTermsRes = await fetch(`${base}/api/me/accept-terms`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${studentToken}`,
+      },
+      body: JSON.stringify({ accept: true }),
+    });
+    assert(acceptTermsRes.status === 200, 'Student records explicit Terms of Service acceptance via /api/me/accept-terms');
+
     const freePostRes = await fetch(`${base}/api/posts`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${regJson.token}`,
+        Authorization: `Bearer ${studentToken}`,
       },
       body: JSON.stringify({ content: '100% free campus post verification!', schoolTag: 'SOC' }),
     });
@@ -357,7 +462,7 @@ async function runStage10Audit() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${regJson.token}`,
+        Authorization: `Bearer ${studentToken}`,
       },
       body: JSON.stringify({ targetUserId: 'u-mod' }),
     });
@@ -368,7 +473,7 @@ async function runStage10Audit() {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${regJson.token}`,
+        Authorization: `Bearer ${studentToken}`,
       },
       body: JSON.stringify({ text: 'Unrestricted free campus chat message' }),
     });
@@ -438,7 +543,7 @@ async function runStage10Audit() {
     db.prepare('DELETE FROM posts WHERE id = ?').run(preBackupPost!.id);
     assert(postService.getPostById(preBackupPost!.id) === null, 'Post removed after backup');
 
-    adminSecurityService.deleteUserPermanently(regJson.user.id, regJson.user.id, 'Stage 10 erasure before restore test');
+    adminSecurityService.deleteUserPermanently(bootJson.user.id, bootJson.user.id, 'Stage 10 erasure before restore test');
 
     // Verify SHA-256 tamper protection rejects modified backup
     const snapFile = path.join(TEST_BACKUP_DIR, snapshot.filename);
@@ -459,7 +564,7 @@ async function runStage10Audit() {
     const restoreRes = adminSecurityService.restoreBackup('u-admin', 'admin', snapshot.id);
     assert(restoreRes.success === true && restoreRes.reconciledPrunedUsers >= 1, `Backup restored & reconciled tombstones (pruned=${restoreRes.reconciledPrunedUsers})`);
     assert(postService.getPostById(preBackupPost!.id) !== null, 'Pre-snapshot post cleanly restored');
-    const resurrectedCheck = db.prepare('SELECT COUNT(*) as c FROM users WHERE id = ?').get(regJson.user.id) as any;
+    const resurrectedCheck = db.prepare('SELECT COUNT(*) as c FROM users WHERE id = ?').get(bootJson.user.id) as any;
     assert(resurrectedCheck.c === 0, 'NDPA Tombstone Reconciliation prevented deleted user resurrection after restore');
 
     // B3: Background job failure recording & recovery

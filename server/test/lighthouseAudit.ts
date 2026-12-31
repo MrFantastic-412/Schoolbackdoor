@@ -335,8 +335,7 @@ async function main() {
       throw new Error(`Expected 304 Not Modified on ETag match, got ${landmarks304.status}`);
     }
 
-    // Register a student user to inspect authenticated private endpoint headers
-    const uniq = Date.now();
+    // Bootstrap a device-key student identity to inspect authenticated private endpoint headers
     const chalRes = await rawRequest(port, '/api/auth/challenge');
     const chalJson = JSON.parse(chalRes.decodedText) as { challengeId: string; nonce: string; difficulty: number };
     const countLeadingZeroBits = (buf: Buffer): number => {
@@ -359,26 +358,62 @@ async function main() {
         break;
       }
     }
-    const regRes = await rawRequest(port, '/api/auth/register', {
+
+    const keyPair = (await crypto.webcrypto.subtle.generateKey(
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      true,
+      ['sign', 'verify']
+    )) as crypto.webcrypto.CryptoKeyPair;
+    const publicKey = Buffer.from(await crypto.webcrypto.subtle.exportKey('spki', keyPair.publicKey)).toString('base64url');
+    const idChalRes = await rawRequest(port, '/api/identity/challenge', {
+      method: 'POST',
+      body: { purpose: 'bootstrap', publicKey },
+    });
+    if (idChalRes.status !== 201) {
+      throw new Error(`Failed issuing identity bootstrap challenge: HTTP ${idChalRes.status} ${idChalRes.decodedText}`);
+    }
+    const idChalJson = JSON.parse(idChalRes.decodedText) as { challengeId: string; challenge: string };
+    const bootSig = Buffer.from(
+      await crypto.webcrypto.subtle.sign(
+        { name: 'ECDSA', hash: 'SHA-256' },
+        keyPair.privateKey,
+        Buffer.from(idChalJson.challenge, 'utf8')
+      )
+    ).toString('base64url');
+
+    const bootRes = await rawRequest(port, '/api/identity/bootstrap', {
       method: 'POST',
       body: {
-        name: 'Audit Student',
-        username: `@audit_${uniq}`,
-        department: 'Computer Science',
-        level: '300L',
-        hallOfResidence: 'Abiola Hall',
-        password: 'StrongAuditPassword!99',
-        confirmPassword: 'StrongAuditPassword!99',
-        acceptTerms: true,
+        challengeId: idChalJson.challengeId,
+        challenge: idChalJson.challenge,
+        signature: bootSig,
+        publicKey,
+        deviceLabel: 'Lighthouse Audit Device',
         botChallengeId: chalJson.challengeId,
         botChallengeNonce: chalJson.nonce,
         botChallengeSolution: powSol,
       },
     });
-    if (regRes.status !== 201) {
-      throw new Error(`Failed registering audit user: HTTP ${regRes.status} ${regRes.decodedText}`);
+    if (bootRes.status !== 201) {
+      throw new Error(`Failed bootstrapping audit identity: HTTP ${bootRes.status} ${bootRes.decodedText}`);
     }
-    const token = JSON.parse(regRes.decodedText).token as string;
+    const setCookies = Array.isArray(bootRes.headers['set-cookie'])
+      ? bootRes.headers['set-cookie']
+      : bootRes.headers['set-cookie']
+        ? [String(bootRes.headers['set-cookie'])]
+        : [];
+    let token = '';
+    for (const rawCookie of setCookies) {
+      const pair = rawCookie.split(';')[0];
+      const eq = pair.indexOf('=');
+      if (eq > 0 && pair.slice(0, eq).trim() === 'sb_id_access') {
+        token = decodeURIComponent(pair.slice(eq + 1).trim());
+        break;
+      }
+    }
+    if (!token) {
+      throw new Error('Failed extracting sb_id_access cookie from bootstrap response');
+    }
 
     const meRes = await rawRequest(port, '/api/me', {
       headers: { Authorization: `Bearer ${token}`, 'Accept-Encoding': 'br' },

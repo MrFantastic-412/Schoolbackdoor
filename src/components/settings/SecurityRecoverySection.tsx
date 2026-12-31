@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { RecoveryCodeStatus, StudentProfile } from '../../types';
-import { GlassButton, GlassPasswordInput } from '../glass';
+import { GlassButton } from '../glass';
 import { downloadRecoveryCodesTxt } from '../auth/AuthModal';
 import { clearStoredIdentity } from '../../identity/storage';
 import {
@@ -96,7 +96,6 @@ export const SecurityRecoverySection: React.FC<SecurityRecoverySectionProps> = (
 
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [deleteConfirmation, setDeleteConfirmation] = useState('');
-  const [deletePassword, setDeletePassword] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -224,8 +223,8 @@ export const SecurityRecoverySection: React.FC<SecurityRecoverySectionProps> = (
       triggerHaptic('success');
       onNotice?.(
         result.sessionsRevoked > 0
-          ? `Removed ${device.label}. Its sessions were signed out.`
-          : `Removed ${device.label}. It can no longer sign in.`
+          ? `Removed ${device.label}. Its sessions were ended.`
+          : `Removed ${device.label}. It can no longer access this profile.`
       );
     } catch (err) {
       triggerHaptic('error');
@@ -241,10 +240,7 @@ export const SecurityRecoverySection: React.FC<SecurityRecoverySectionProps> = (
     setIsDeleting(true);
     setDeleteError(null);
     try {
-      await api.deleteAccountPermanently(
-        'Member requested in-app account deletion',
-        deletePassword ? deletePassword : undefined
-      );
+      await api.deleteAccountPermanently('Member requested in-app account deletion');
       try {
         await clearStoredIdentity();
       } catch {
@@ -255,7 +251,7 @@ export const SecurityRecoverySection: React.FC<SecurityRecoverySectionProps> = (
       window.location.replace('/');
     } catch (err) {
       triggerHaptic('error');
-      setDeleteError(errorText(err, 'Unable to delete your account. Check your password and try again.'));
+      setDeleteError(errorText(err, 'Unable to delete your profile right now. Please try again.'));
       setIsDeleting(false);
     }
   };
@@ -334,7 +330,7 @@ export const SecurityRecoverySection: React.FC<SecurityRecoverySectionProps> = (
             <span>{hasNoCodes ? 'Create 10 recovery codes' : 'Create new recovery codes'}</span>
           </GlassButton>
           <span className="text-[11px] text-[#635B52] dark:text-[#A89F95]">
-            This device signs the request. No password is needed.
+            Verified automatically by this device.
           </span>
         </div>
 
@@ -499,7 +495,7 @@ export const SecurityRecoverySection: React.FC<SecurityRecoverySectionProps> = (
           </GlassButton>
         </div>
         <p className="text-[11px] text-[#635B52] dark:text-[#A89F95] leading-relaxed">
-          These devices can sign in to your account with their saved device key. Remove a device you no longer use and it will need recovery to get back in.
+          These devices are linked to your profile. Removing a device disconnects it right away.
         </p>
 
         {devicesError && (
@@ -595,7 +591,7 @@ export const SecurityRecoverySection: React.FC<SecurityRecoverySectionProps> = (
         ) : (
           <form onSubmit={handleDeleteAccount} className="flex flex-col gap-3 p-3.5 rounded-2xl glass-subtle border border-[#D98BA5]/45">
             <p className="text-[11px] text-[#171613] dark:text-[#F5EFE3] leading-relaxed">
-              Type <code className="font-mono font-bold">PERMANENTLY_DELETE</code> to confirm. Enter your current password only if this account still uses one.
+              Type <code className="font-mono font-bold">PERMANENTLY_DELETE</code> to confirm permanent erasure.
             </p>
             {deleteError && <ErrorBanner message={deleteError} />}
             <input
@@ -608,15 +604,6 @@ export const SecurityRecoverySection: React.FC<SecurityRecoverySectionProps> = (
               aria-label="Type PERMANENTLY_DELETE to confirm account deletion"
               className="w-full px-3.5 py-2 rounded-xl glass-input text-xs font-mono text-[#171613] dark:text-[#F5EFE3]"
             />
-            <GlassPasswordInput
-              value={deletePassword}
-              onChange={(e) => setDeletePassword(e.target.value)}
-              placeholder="Current password (if you use one)"
-              autoComplete="current-password"
-              showStrengthFeedback={false}
-              disabled={isDeleting}
-              aria-label="Current password for account deletion"
-            />
             <div className="flex flex-wrap justify-end gap-2">
               <GlassButton
                 type="button"
@@ -626,7 +613,6 @@ export const SecurityRecoverySection: React.FC<SecurityRecoverySectionProps> = (
                 onClick={() => {
                   setIsDeleteOpen(false);
                   setDeleteConfirmation('');
-                  setDeletePassword('');
                   setDeleteError(null);
                 }}
               >

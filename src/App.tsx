@@ -2108,7 +2108,7 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
             unreadNoticesCount={unreadNoticesCount}
             onlinePresence={onlinePresence}
             platformConfig={platformConfig}
-            onLogout={handleLogout}
+            onLogout={staffMode ? handleLogout : undefined}
           />
 
           <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 pb-24 md:pb-8 focus:outline-none">
@@ -2143,12 +2143,12 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
               </div>
             )}
 
-            {profile.userId && needsRecoveryCodeSetup && !dismissedRecoveryBanner && (
+            {staffMode && profile.userId && needsRecoveryCodeSetup && !dismissedRecoveryBanner && (
               <div className="bg-[#FFFCF7]/90 dark:bg-[#23211C]/95 text-[#171613] dark:text-[#F5EFE3] px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2.5 border-b border-[#D98BA5]/55">
                 <div className="min-w-0 flex-1">
                   <span className="font-semibold">Save your recovery codes:</span>{' '}
                   <span className="text-[#635B52] dark:text-[#A89F95]">
-                    If you lose this device and have no recovery code, you will lose your account. Create 10 one-time codes and keep them somewhere safe.
+                    Create 10 one-time codes and keep them somewhere safe.
                   </span>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -2204,7 +2204,7 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
                   </p>
                   <div className="mt-5 flex items-center justify-center gap-2">
                     <GlassButton variant="pink" size="sm" onClick={() => navigate({ tab: 'settings' })}>
-                      Account &amp; Sign In
+                      Open Settings
                     </GlassButton>
                     <GlassButton variant="glass" size="sm" onClick={() => navigate({ tab: 'policies' })}>
                       View Policies
@@ -2341,7 +2341,7 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
                     <SettingsPage
                       profile={profile}
                       onProfileUpdated={handleProfileUpdated}
-                      onLogout={handleLogout}
+                      onLogout={staffMode ? handleLogout : undefined}
                       onNavigateToTab={handleSelectTab}
                       requestedSection={settingsRequestedSection}
                       onClearRequestedSection={handleClearSettingsSection}

@@ -6,6 +6,7 @@ import { initDatabase, db, getPoolStats, getLastSchemaVerificationReport } from 
 import { verifyDatabaseSchema, type SchemaVerificationReport } from './db/verifySchema.js';
 import { seedInitialData } from './db/seed.js';
 import { apiRouter } from './routes/api.js';
+import { clearIdentityCookies } from './routes/identity.js';
 import { adminSecurityService } from './services/adminSecurityService.js';
 import { adminControlService } from './services/adminControlService.js';
 import { logger } from './utils/logger.js';
@@ -662,6 +663,7 @@ export function createServerApp(): Express {
         `sb_session=; ${clearAttrs}`,
         `sb_refresh=; ${clearAttrs}`,
       ]);
+      clearIdentityCookies(req, res);
 
       if (wantsJson) {
         res.json(outcome);

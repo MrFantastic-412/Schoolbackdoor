@@ -495,9 +495,7 @@ apiRouter.post('/auth/logout', (req: Request, res: Response) => {
     identityService.logoutByIdentityToken(identityToken, ip);
   }
   clearSessionCookie(req, res);
-  if (identityToken) {
-    clearIdentityCookies(req, res);
-  }
+  clearIdentityCookies(req, res);
   res.json({ success: true, message: 'Signed out successfully.' });
 });
 
@@ -555,6 +553,7 @@ apiRouter.post('/auth/recovery/reset', (req: Request, res: Response) => {
       userAgent: req.headers['user-agent'],
     });
     clearSessionCookie(req, res);
+    clearIdentityCookies(req, res);
     res.json(result);
   } catch (err: any) {
     if (err instanceof AuthRateLimitError || err?.status === 429) {
@@ -639,6 +638,7 @@ apiRouter.post('/auth/recovery/device-code-reset', (req: Request, res: Response)
       userAgent: req.headers['user-agent'],
     });
     clearSessionCookie(req, res);
+    clearIdentityCookies(req, res);
     res.json(result);
   } catch (err: any) {
     if (err instanceof AuthRateLimitError || err?.status === 429) {
@@ -2368,14 +2368,25 @@ apiRouter.post('/user/delete-account', requireAuth, (req: Request, res: Response
       return;
     }
 
-    if (typeof password === 'string' && password.length > 0) {
-      authService.reauthenticate(req.user!.id, password, req.ip || req.socket.remoteAddress);
-    } else if (!hasRecentReauth(req.user)) {
-      res.status(403).json({
-        error: 'Please enter your current password or re-authenticate to permanently delete your account.',
-        code: 'REAUTH_REQUIRED',
-      });
+    const userRow = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.user!.id) as
+      | { password_hash?: string }
+      | undefined;
+    if (!userRow) {
+      res.status(404).json({ error: 'Account not found.' });
       return;
+    }
+    const deviceOnly = userRow.password_hash === '!DEVICE_ONLY';
+
+    if (!deviceOnly) {
+      if (typeof password === 'string' && password.length > 0) {
+        authService.reauthenticate(req.user!.id, password, req.ip || req.socket.remoteAddress);
+      } else if (!hasRecentReauth(req.user)) {
+        res.status(403).json({
+          error: 'Please enter your current password or re-authenticate to permanently delete your account.',
+          code: 'REAUTH_REQUIRED',
+        });
+        return;
+      }
     }
 
     const result = adminSecurityService.deleteUserPermanently(
@@ -2384,6 +2395,7 @@ apiRouter.post('/user/delete-account', requireAuth, (req: Request, res: Response
       reason || 'Student requested voluntary account deletion'
     );
     clearSessionCookie(req, res);
+    clearIdentityCookies(req, res);
     res.json(result);
   } catch (err: any) {
     const msg = String(err?.message || 'Failed to delete account.');

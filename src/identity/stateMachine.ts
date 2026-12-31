@@ -8,6 +8,7 @@ import {
 import { generateDeviceKey, getDeviceLabel, signDeviceChallenge } from './crypto';
 import { withIdentityLock } from './lock';
 import {
+  clearStoredIdentity,
   loadStoredIdentity,
   requestPersistentStorage,
   saveStoredIdentity,
@@ -157,33 +158,40 @@ export class IdentityStateMachine {
 
     let stored: StoredIdentityRecord | null = null;
     try {
-      stored = await loadStoredIdentity();
-      if (generation !== this.generation) return;
-
-      // No complete identity on this device: show the first-launch choice.
-      // Never create an identity until the user chooses Continue.
-      if (!stored?.deviceId) {
-        this.set({
-          status: 'firstLaunch',
-          user: null,
-          deviceId: null,
-          error: null,
-          actionError: null,
-          isSubmitting: false,
-        });
-        return;
-      }
-
       if (isBrowserOffline()) {
         this.set({ status: 'offline', error: OFFLINE_MESSAGE });
         return;
       }
 
-      // Returning user with a complete stored identity: load the key and sign a challenge.
-      // Never create a new identity when a stored identity exists.
-      const auth = await this.signInWithStored(stored);
+      stored = await loadStoredIdentity();
       if (generation !== this.generation) return;
-      await this.completeAuthentication({ ...stored, user: auth.user }, auth, generation);
+
+      // No stored device yet: silently provision a seamless device session
+      // so users enter the app immediately without any sign-up or log-in screen.
+      if (!stored?.deviceId) {
+        const created = await this.createNewIdentity();
+        if (generation !== this.generation) return;
+        await this.completeAuthentication(created.record, created.auth, generation);
+        return;
+      }
+
+      // Returning device: reconnect silently; if the server no longer recognizes
+      // this device (e.g. reset or revoked), transparently start a fresh session.
+      try {
+        const auth = await this.signInWithStored(stored);
+        if (generation !== this.generation) return;
+        await this.completeAuthentication({ ...stored, user: auth.user }, auth, generation);
+      } catch (err) {
+        if (generation !== this.generation) return;
+        if (isDeviceRejectedError(err)) {
+          await clearStoredIdentity().catch(() => undefined);
+          const created = await this.createNewIdentity();
+          if (generation !== this.generation) return;
+          await this.completeAuthentication(created.record, created.auth, generation);
+          return;
+        }
+        throw err;
+      }
     } catch (err) {
       if (generation !== this.generation) return;
       this.handleBootError(err, stored);
@@ -322,11 +330,14 @@ export class IdentityStateMachine {
     } catch (err) {
       if (generation !== this.generation) return;
       if (isAuthRejectedError(err)) {
-        this.enterNeedsRestore(
-          'Your session ended. Restore your account with a recovery code.',
+        this.set({
+          status: 'error',
           user,
-          deviceId
-        );
+          deviceId,
+          error: 'Unable to open your session right now. Please try again.',
+          actionError: null,
+          isSubmitting: false,
+        });
         return;
       }
       // A transient refresh failure does not undo a session that was just created.
@@ -346,41 +357,16 @@ export class IdentityStateMachine {
     this.scheduleRefresh(expiresAt);
   }
 
-  private enterNeedsRestore(
-    message: string,
-    user: IdentityUser | null = null,
-    deviceId: string | null = null
-  ): void {
-    this.retryCreate = false;
-    this.clearRefreshTimer();
-    this.set({
-      status: 'needsRestore',
-      user,
-      deviceId,
-      error: message,
-      actionError: null,
-      isSubmitting: false,
-    });
-  }
-
   private handleBootError(err: unknown, stored: StoredIdentityRecord | null): void {
     if (err instanceof IdentityApiError && err.isNetworkError) {
       this.enterOffline("Can't reach the server. Check your connection.");
-      return;
-    }
-    if (isDeviceRejectedError(err) && stored?.deviceId) {
-      this.enterNeedsRestore(
-        'This device is no longer signed in. Restore your account with a recovery code.',
-        stored.user || null,
-        stored.deviceId
-      );
       return;
     }
     this.set({
       status: 'error',
       user: stored?.user || null,
       deviceId: stored?.deviceId || null,
-      error: errorMessage(err, 'Unable to start your session. Please try again.'),
+      error: errorMessage(err, 'Unable to open Schoolbackdoor right now. Please try again.'),
       actionError: null,
       isSubmitting: false,
     });
@@ -448,7 +434,9 @@ export class IdentityStateMachine {
     try {
       stored = await loadStoredIdentity();
       if (!stored?.deviceId) {
-        this.enterNeedsRestore('Your session ended. Restore your account with a recovery code.');
+        const created = await this.createNewIdentity();
+        if (generation !== this.generation) return;
+        await this.completeAuthentication(created.record, created.auth, generation);
         return;
       }
       const auth = await this.signInWithStored(stored);
@@ -461,18 +449,23 @@ export class IdentityStateMachine {
         return;
       }
       if (isDeviceRejectedError(err)) {
-        this.enterNeedsRestore(
-          'This device is no longer signed in. Restore your account with a recovery code.',
-          stored?.user || null,
-          stored?.deviceId || null
-        );
-        return;
+        try {
+          await clearStoredIdentity().catch(() => undefined);
+          const created = await this.createNewIdentity();
+          if (generation !== this.generation) return;
+          await this.completeAuthentication(created.record, created.auth, generation);
+          return;
+        } catch (retryErr) {
+          if (generation !== this.generation) return;
+          this.handleBootError(retryErr, null);
+          return;
+        }
       }
       this.set({
         status: 'error',
         user: stored?.user || null,
         deviceId: stored?.deviceId || null,
-        error: errorMessage(err, 'Unable to restore your session. Please try again.'),
+        error: errorMessage(err, 'Unable to reconnect right now. Please try again.'),
       });
     }
   }

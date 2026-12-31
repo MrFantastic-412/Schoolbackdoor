@@ -193,7 +193,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     noticeLabel = 'Notification preferences saved.'
   ) => {
     if (!profile?.userId) {
-      showNotice('Sign in to save notification preferences permanently.');
+      showNotice('Unable to save notification preferences right now.');
       return;
     }
     try {
@@ -931,7 +931,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </div>
 
               <p className="text-xs text-[#171613]/85 dark:text-[#F5EFE3]/85 leading-relaxed">
-                This action is irreversible. Type <code className="font-mono font-bold">PERMANENTLY_DELETE</code> to erase your profile, content, sessions, and trusted devices. Enter your current password only if this account still uses one.
+                This action is irreversible. Type <code className="font-mono font-bold">PERMANENTLY_DELETE</code> to erase your profile, content, sessions, and trusted devices.
               </p>
 
               {deleteError && (
@@ -940,15 +940,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
-                <input
-                  type="password"
-                  autoComplete="current-password"
-                  value={deletePassword}
-                  onChange={(e) => setDeletePassword(e.target.value)}
-                  placeholder="Current password (if you use one)"
-                  className="px-3.5 py-2 rounded-xl glass-input text-xs text-[#171613] dark:text-[#F5EFE3] min-h-[42px]"
-                />
+              <div className={`grid grid-cols-1 ${profile?.role === 'admin' || profile?.role === 'moderator' ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-2 pt-1`}>
+                {(profile?.role === 'admin' || profile?.role === 'moderator') && (
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    value={deletePassword}
+                    onChange={(e) => setDeletePassword(e.target.value)}
+                    placeholder="Current password"
+                    className="px-3.5 py-2 rounded-xl glass-input text-xs text-[#171613] dark:text-[#F5EFE3] min-h-[42px]"
+                  />
+                )}
                 <input
                   type="text"
                   value={deleteConfirmationInput}
@@ -994,7 +996,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <GlassCard tone="subtle" padding="md" className="text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="flex flex-col">
             <span className="font-bold text-[#171613] dark:text-[#F5EFE3]">
-              {profile?.userId ? `Authenticated Session: ${profile.handle}` : 'Guest Preview Mode'}
+              {profile?.userId ? `Your Profile: ${profile.handle}` : 'Campus Member'}
             </span>
             <span className="text-[11px] text-[#635B52] dark:text-[#A89F95]">
               100% Free Independent Social Network
