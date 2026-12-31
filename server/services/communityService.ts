@@ -1,6 +1,5 @@
 import { db, runInTransaction, withReadConnection } from '../db/database.js';
 import { cache } from '../utils/cache.js';
-import { sseManager } from '../realtime/sseManager.js';
 import { notificationService } from './notificationService.js';
 import { fileService } from './fileService.js';
 import { mentionService } from './mentionService.js';

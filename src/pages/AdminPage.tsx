@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   BarChart3,
   Bell,
-  Building2,
   CheckCircle2,
   CreditCard,
   Download,

@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { db, DB_FILE, withReadConnection } from '../db/database.js';
+import { DB_FILE, withReadConnection } from '../db/database.js';
 import { cache } from '../utils/cache.js';
 import { escapeCsvCell } from '../utils/security.js';
 import { presenceService } from './presenceService.js';

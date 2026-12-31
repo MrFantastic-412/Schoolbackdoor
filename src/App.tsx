@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { INITIAL_STUDENT_PROFILE } from './data/futaData';
 import { DesktopSidebar } from './components/layout/DesktopSidebar';
 import { MobileBottomNav } from './components/layout/MobileBottomNav';
@@ -183,6 +183,49 @@ const TabFallback = () => (
 interface AppProps {
   staffMode?: boolean;
   onStaffLoggedOut?: () => void;
+}
+
+function applyMessageEdit(
+  messages: Message[],
+  messageId: string,
+  text: string,
+  mentions?: Message['mentions']
+): Message[] {
+  const rawText = typeof text === 'string' ? text.trim() : '';
+  const replySnippet = rawText.length > 140 ? `${rawText.slice(0, 137)}...` : rawText;
+  return messages.map((m) => {
+    let nextMsg = m;
+    if (m.id === messageId) {
+      nextMsg = { ...nextMsg, text, mentions, isEdited: true };
+    }
+    const reply = nextMsg.replyTo;
+    if (reply && reply.id === messageId && !reply.isDeleted) {
+      nextMsg = { ...nextMsg, replyTo: { ...reply, text: replySnippet } };
+    }
+    return nextMsg;
+  });
+}
+
+function applyMessageDelete(messages: Message[], messageId: string): Message[] {
+  return messages
+    .filter((m) => m.id !== messageId)
+    .map((m) => {
+      const reply = m.replyTo;
+      if (reply && reply.id === messageId) {
+        return {
+          ...m,
+          replyTo: {
+            ...reply,
+            text: '',
+            hasImages: false,
+            hasLocation: false,
+            locationName: undefined,
+            isDeleted: true,
+          },
+        };
+      }
+      return m;
+    });
 }
 
 export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = {}) {
@@ -671,33 +714,10 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
       },
       onMessageUpdated: (updated: any) => {
         if (!updated?.chatId || !updated?.id) return;
-        const rawText = typeof updated.text === 'string' ? updated.text.trim() : '';
-        const replySnippet = rawText.length > 140 ? `${rawText.slice(0, 137)}...` : rawText;
         setConversations((prev) =>
           prev.map((c) => {
             if (c.id !== updated.chatId) return c;
-            const nextMsgs = c.messages.map((m) => {
-              let nextMsg = m;
-              if (m.id === updated.id) {
-                nextMsg = {
-                  ...nextMsg,
-                  text: updated.text,
-                  mentions: updated.mentions,
-                  isEdited: true,
-                };
-              }
-              const reply = nextMsg.replyTo;
-              if (reply && reply.id === updated.id && !reply.isDeleted) {
-                nextMsg = {
-                  ...nextMsg,
-                  replyTo: {
-                    ...reply,
-                    text: replySnippet,
-                  },
-                };
-              }
-              return nextMsg;
-            });
+            const nextMsgs = applyMessageEdit(c.messages, updated.id, updated.text, updated.mentions);
             const lastMsg = nextMsgs[nextMsgs.length - 1];
             return {
               ...c,
@@ -714,25 +734,7 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
         setConversations((prev) =>
           prev.map((c) => {
             if (c.id !== deleted.chatId) return c;
-            const nextMsgs = c.messages
-              .filter((m) => m.id !== deletedId)
-              .map((m) => {
-                const reply = m.replyTo;
-                if (reply && reply.id === deletedId) {
-                  return {
-                    ...m,
-                    replyTo: {
-                      ...reply,
-                      text: '',
-                      hasImages: false,
-                      hasLocation: false,
-                      locationName: undefined,
-                      isDeleted: true,
-                    },
-                  };
-                }
-                return m;
-              });
+            const nextMsgs = applyMessageDelete(c.messages, deletedId);
             const newest = nextMsgs[nextMsgs.length - 1];
             return {
               ...c,
@@ -1751,25 +1753,15 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
     async (conversationId: string, messageId: string, text: string): Promise<boolean> => {
       try {
         const updated = await api.editMessage(conversationId, messageId, text);
-        const rawText = typeof updated.text === 'string' ? updated.text.trim() : '';
-        const replySnippet = rawText.length > 140 ? `${rawText.slice(0, 137)}...` : rawText;
         setConversations((prev) =>
           prev.map((conv) => {
             if (conv.id !== conversationId) return conv;
-            const nextMessages = conv.messages.map((m) => {
-              let nextMsg = m;
-              if (m.id === messageId) {
-                nextMsg = { ...nextMsg, text: updated.text, mentions: updated.mentions, isEdited: true };
-              }
-              const reply = nextMsg.replyTo;
-              if (reply && reply.id === messageId && !reply.isDeleted) {
-                nextMsg = {
-                  ...nextMsg,
-                  replyTo: { ...reply, text: replySnippet },
-                };
-              }
-              return nextMsg;
-            });
+            const nextMessages = applyMessageEdit(
+              conv.messages,
+              messageId,
+              updated.text,
+              updated.mentions
+            );
             const newest = nextMessages[nextMessages.length - 1];
             return {
               ...conv,
@@ -1795,25 +1787,7 @@ export default function App({ staffMode = false, onStaffLoggedOut }: AppProps = 
         setConversations((prev) =>
           prev.map((conv) => {
             if (conv.id !== conversationId) return conv;
-            const nextMessages = conv.messages
-              .filter((m) => m.id !== messageId)
-              .map((m) => {
-                const reply = m.replyTo;
-                if (reply && reply.id === messageId) {
-                  return {
-                    ...m,
-                    replyTo: {
-                      ...reply,
-                      text: '',
-                      hasImages: false,
-                      hasLocation: false,
-                      locationName: undefined,
-                      isDeleted: true,
-                    },
-                  };
-                }
-                return m;
-              });
+            const nextMessages = applyMessageDelete(conv.messages, messageId);
             const newest = nextMessages[nextMessages.length - 1];
             return {
               ...conv,

@@ -5,7 +5,6 @@ import {
   runInTransaction,
   checkpointDatabase,
   DB_FILE,
-  DB_DIR,
   BACKUP_DIR,
   TMP_DIR,
   CACHE_DIR,

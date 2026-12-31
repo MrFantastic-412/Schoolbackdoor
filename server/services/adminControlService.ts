@@ -4,14 +4,12 @@ import { db, runInTransaction } from '../db/database.js';
 import { cache } from '../utils/cache.js';
 import { sseManager } from '../realtime/sseManager.js';
 import { adminSecurityService } from './adminSecurityService.js';
-import { authService, hashPassword, verifyPassword, revokeIdentitySessionsForUser } from './authService.js';
+import { authService, revokeIdentitySessionsForUser } from './authService.js';
 import { presenceService } from './presenceService.js';
 import { fileService, getUploadsDir } from './fileService.js';
 import { deletionService } from './deletionService.js';
 import {
   sanitizeSafeUrl,
-  checkRateLimit,
-  recordRateLimitEvent,
   escapeLikePattern,
   hashSessionToken,
   SESSION_POLICY,

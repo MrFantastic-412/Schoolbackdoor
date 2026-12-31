@@ -52,29 +52,13 @@ import {
   RecoveryCodeStatus,
   UserSecurityEvent,
 } from '../types';
-import { hasIdentitySession, refreshIdentitySession } from '../identity/apiClient';
+import {
+  hasIdentitySession,
+  refreshIdentitySession,
+  resolveIdentityApiBase,
+} from '../identity/apiClient';
 
-const BARE_HOSTNAME_API_RE =
-  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?::\d{1,5})?(?:\/api)?$/i;
-
-export function resolveApiBase(rawEnvUrl?: string): string {
-  const configured =
-    rawEnvUrl !== undefined
-      ? rawEnvUrl
-      : typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_URL
-        ? String((import.meta as any).env.VITE_API_URL)
-        : '';
-  const trimmed = configured.trim().replace(/^["']|["']$/g, '').replace(/\/+$/, '');
-  if (!trimmed) return '/api';
-  if (/^https?:\/\/[^/\s]+/i.test(trimmed) || trimmed.startsWith('/')) {
-    return trimmed.endsWith('/api') ? trimmed : `${trimmed}/api`;
-  }
-  if (BARE_HOSTNAME_API_RE.test(trimmed)) {
-    const withProtocol = `https://${trimmed}`;
-    return withProtocol.endsWith('/api') ? withProtocol : `${withProtocol}/api`;
-  }
-  return '/api';
-}
+export const resolveApiBase = resolveIdentityApiBase;
 
 const API_BASE = resolveApiBase();
 const HAS_CONFIGURED_API_URL = /^https?:\/\//i.test(API_BASE);
@@ -385,7 +369,7 @@ async function fetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<
   const canTryLegacyRefresh =
     res.status === 401 &&
     !SKIP_REFRESH_PATHS.some((p) => urlStr.includes(p)) &&
-    (hasKnownSession || Boolean(inMemoryAuthToken) || urlStr.endsWith('/api/me'));
+    (hasKnownSession || Boolean(inMemoryAuthToken) || hasIdentitySession() || urlStr.endsWith('/api/me'));
 
   if (canTryLegacyRefresh) {
     let refreshed = false;
@@ -433,7 +417,7 @@ export const api = {
   },
 
   hasActiveSession(): boolean {
-    return Boolean(inMemoryAuthToken) || hasKnownSession;
+    return Boolean(inMemoryAuthToken) || hasKnownSession || hasIdentitySession();
   },
 
   setToken(token: string) {
@@ -452,11 +436,6 @@ export const api = {
   },
 
   // --- Diagnostics ---
-  async getHealth() {
-    const res = await fetch(`${API_BASE}/health`);
-    return parseJsonOrThrow(res, "Unable to load health diagnostics.");
-  },
-
   async getStats() {
     const res = await fetch(`${API_BASE}/stats`);
     return parseJsonOrThrow(res, "Unable to load platform statistics.");
@@ -626,14 +605,6 @@ export const api = {
     return parseJsonOrThrow(res, 'Unable to create 10-minute reset code.');
   },
 
-  async revokeDeviceResetCode(): Promise<{ success: boolean; revokedCount: number }> {
-    const res = await fetch(`${API_BASE}/auth/device-reset-code`, {
-      method: 'DELETE',
-      headers: getAuthHeaders(),
-    });
-    return parseJsonOrThrow(res, 'Unable to revoke active reset codes.');
-  },
-
   async resetPasswordWithDeviceCode(data: {
     username: string;
     resetCode: string;
@@ -733,37 +704,6 @@ export const api = {
       });
   },
 
-  async revokeMySession(sessionId: string): Promise<{ success: boolean; revokedSelf?: boolean }> {
-    const res = await fetch(`${API_BASE}/me/sessions/${encodeURIComponent(sessionId)}`, {
-      method: 'DELETE',
-      headers: getAuthHeaders(),
-    });
-    const result = await parseJsonOrThrow<any>(res, 'Failed to sign out device.');
-    if (result.revokedSelf) {
-      this.clearToken();
-    }
-    return result;
-  },
-
-  async revokeOtherSessions(): Promise<{ success: boolean; revokedCount: number }> {
-    const res = await fetch(`${API_BASE}/me/sessions/revoke-others`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-    });
-    const result = await parseJsonOrThrow<any>(res, 'Failed to revoke other device sessions.');
-    return result;
-  },
-
-  async revokeAllSessions(): Promise<{ success: boolean; revokedCount: number; signedOutEverywhere: boolean }> {
-    const res = await fetch(`${API_BASE}/me/sessions/revoke-all`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-    });
-    const result = await parseJsonOrThrow<any>(res, 'Failed to sign out everywhere.');
-    this.clearToken();
-    return result;
-  },
-
   async getMySecurityEvents(limit = 20): Promise<UserSecurityEvent[]> {
     const res = await fetch(`${API_BASE}/me/security-events?limit=${encodeURIComponent(String(limit))}`, {
       headers: getAuthHeaders(),
@@ -775,25 +715,6 @@ export const api = {
   async getMfaStatus(): Promise<{ mfaEnabled: boolean; role: string }> {
     const res = await fetch(`${API_BASE}/auth/mfa/status`, { headers: getAuthHeaders() });
     return parseJsonOrFallback(res, { mfaEnabled: false, role: 'student' });
-  },
-
-  async setupMfa(): Promise<{ secret: string; otpauthUri: string; sampleCurrentCode?: string }> {
-    const res = await fetch(`${API_BASE}/auth/mfa/setup`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-    });
-    const result = await parseJsonOrThrow<any>(res, 'Failed to start MFA setup.');
-    return result;
-  },
-
-  async verifyMfa(code: string): Promise<{ success: boolean; mfaEnabled: boolean }> {
-    const res = await fetch(`${API_BASE}/auth/mfa/verify`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ code }),
-    });
-    const result = await parseJsonOrThrow<any>(res, 'Invalid verification code.');
-    return result;
   },
 
   async disableMfa(password: string): Promise<{ success: boolean; mfaEnabled: boolean }> {
@@ -922,8 +843,17 @@ export const api = {
             result = {};
           }
 
-          if (xhr.status === 401 && allowRetry && (hasKnownSession || Boolean(inMemoryAuthToken))) {
-            const refreshed = await refreshAccessToken();
+          if (xhr.status === 401 && allowRetry && (hasKnownSession || Boolean(inMemoryAuthToken) || hasIdentitySession())) {
+            let refreshed = false;
+            if (hasIdentitySession() && !inMemoryAuthToken) {
+              refreshed = await refreshIdentitySession().then(
+                () => true,
+                () => false
+              );
+            }
+            if (!refreshed) {
+              refreshed = await refreshAccessToken();
+            }
             if (refreshed) {
               try {
                 const retried = await sendAttempt(false);
@@ -978,30 +908,6 @@ export const api = {
   },
 
   // --- Posts & Feed ---
-  async getFeedLocations(): Promise<
-    Array<{
-      key: string;
-      label: string;
-      shortLabel: string;
-      description: string;
-      isOffCampus: boolean;
-    }>
-  > {
-    const cached = getPublicCached<any[]>('feed:locations');
-    if (cached) return cached;
-    try {
-      const res = await fetch(`${API_BASE}/feed/locations`);
-      const data = await parseJsonOrFallback<any[] | null>(res, null);
-      if (Array.isArray(data)) {
-        setPublicCached('feed:locations', data, 60000);
-        return data;
-      }
-      return [];
-    } catch {
-      return [];
-    }
-  },
-
   async updateLocationPreference(data: {
     locationSharingEnabled: boolean;
     preferredLocationArea?: string | null;
@@ -1020,15 +926,6 @@ export const api = {
     });
     const result = await parseJsonOrThrow<any>(res, 'Failed to update location preference.');
     return result;
-  },
-
-  async getPosts(): Promise<Post[]> {
-    try {
-      const res = await fetch(`${API_BASE}/posts`, { headers: getAuthHeaders() });
-      return parseJsonOrFallback(res, []);
-    } catch {
-      return [];
-    }
   },
 
   async getPostsPaginated(options: {
@@ -1367,6 +1264,8 @@ export const api = {
     let isClosed = false;
     let consecutiveSseErrors = 0;
     let usePollingFallback = false;
+    let serverRequestedPolling = false;
+    let pollCyclesSinceSseRetry = 0;
     let pollIntervalMs = 4500;
     let isPollPrimed = false;
     let hadDisconnect = false;
@@ -1374,7 +1273,24 @@ export const api = {
     const seenNotificationIds = new Set<string>();
     const readNotificationIds = new Set<string>();
     const seenMessageIds = new Set<string>();
+    const messageSignatures = new Map<
+      string,
+      { edited: boolean; text: string; readAt: string; reactionsSig: string }
+    >();
+    const chatMessageIds = new Map<string, Set<string>>();
     const seenReportIds = new Set<string>();
+
+    const buildMessageSignature = (m: any) => {
+      const reactionsSig = Array.isArray(m?.reactions)
+        ? m.reactions.map((r: any) => `${r.emoji}:${r.count ?? r.userIds?.length ?? 0}`).join(',')
+        : '';
+      return {
+        edited: Boolean(m?.isEdited),
+        text: typeof m?.text === 'string' ? m.text : '',
+        readAt: typeof m?.readAt === 'string' ? m.readAt : '',
+        reactionsSig,
+      };
+    };
 
     const runPollCycle = async () => {
       if (isClosed) return;
@@ -1421,16 +1337,67 @@ export const api = {
 
             if (Array.isArray(data.chats)) {
               for (const chat of data.chats) {
+                if (!chat?.id) continue;
                 const msgs = Array.isArray(chat?.messages) ? chat.messages : [];
+                const nextIds = new Set<string>();
                 for (const m of msgs) {
                   if (!m?.id) continue;
+                  nextIds.add(m.id);
+                  const sig = buildMessageSignature(m);
                   if (!seenMessageIds.has(m.id)) {
                     seenMessageIds.add(m.id);
+                    messageSignatures.set(m.id, sig);
                     if (isPollPrimed && !m.isMe) {
                       handlers.onMessage?.({ ...m, chatId: chat.id });
                     }
+                  } else if (isPollPrimed) {
+                    const prevSig = messageSignatures.get(m.id);
+                    if (prevSig) {
+                      if (prevSig.edited !== sig.edited || prevSig.text !== sig.text) {
+                        handlers.onMessageUpdated?.({
+                          id: m.id,
+                          chatId: chat.id,
+                          text: sig.text,
+                          mentions: m.mentions,
+                          isEdited: sig.edited,
+                        });
+                      }
+                      if (prevSig.readAt !== sig.readAt && sig.readAt) {
+                        handlers.onMessageRead?.({
+                          chatId: chat.id,
+                          messageIds: [m.id],
+                          readAt: sig.readAt,
+                        });
+                      }
+                      if (prevSig.reactionsSig !== sig.reactionsSig) {
+                        handlers.onMessageReaction?.({
+                          chatId: chat.id,
+                          messageId: m.id,
+                          reactions: Array.isArray(m.reactions) ? m.reactions : [],
+                        });
+                      }
+                    }
+                    messageSignatures.set(m.id, sig);
+                  } else {
+                    messageSignatures.set(m.id, sig);
                   }
                 }
+                if (isPollPrimed) {
+                  const prevIds = chatMessageIds.get(chat.id);
+                  if (prevIds) {
+                    for (const oldId of prevIds) {
+                      if (!nextIds.has(oldId)) {
+                        handlers.onMessageDeleted?.({
+                          id: oldId,
+                          deletedMessageId: oldId,
+                          chatId: chat.id,
+                        });
+                        messageSignatures.delete(oldId);
+                      }
+                    }
+                  }
+                }
+                chatMessageIds.set(chat.id, nextIds);
               }
             }
 
@@ -1447,6 +1414,19 @@ export const api = {
             }
 
             isPollPrimed = true;
+
+            // If fallback was caused by a transient network blip (not server-enforced polling),
+            // periodically try upgrading back to live SSE.
+            if (!serverRequestedPolling && typeof EventSource !== 'undefined') {
+              pollCyclesSinceSseRetry += 1;
+              if (pollCyclesSinceSseRetry >= 6) {
+                pollCyclesSinceSseRetry = 0;
+                usePollingFallback = false;
+                consecutiveSseErrors = 0;
+                void connect();
+                return;
+              }
+            }
           }
         } else {
           hadDisconnect = true;
@@ -1457,14 +1437,17 @@ export const api = {
         hadDisconnect = true;
         isPollConnected = false;
       } finally {
-        if (!isClosed) {
+        if (!isClosed && usePollingFallback) {
           pollTimeout = setTimeout(runPollCycle, pollIntervalMs);
         }
       }
     };
 
-    const startPollingFallback = (intervalOverride?: number) => {
+    const startPollingFallback = (intervalOverride?: number, serverForced = false) => {
       if (isClosed) return;
+      if (serverForced) {
+        serverRequestedPolling = true;
+      }
       if (intervalOverride && intervalOverride >= 2000) {
         pollIntervalMs = intervalOverride;
       }
@@ -1478,6 +1461,7 @@ export const api = {
       }
       if (usePollingFallback) return;
       usePollingFallback = true;
+      pollCyclesSinceSseRetry = 0;
       void runPollCycle();
     };
 
@@ -1496,12 +1480,19 @@ export const api = {
             const { isJson, data: ticketData } = await readJsonSafely<any>(ticketRes);
             if (ticketRes.ok && isJson && ticketData) {
               if (ticketData.mode === 'polling') {
-                startPollingFallback(ticketData.pollIntervalMs);
+                startPollingFallback(ticketData.pollIntervalMs, true);
                 return;
               }
               if (ticketData.ticket) {
                 params.set('ticket', ticketData.ticket);
               }
+            } else if (ticketRes.status === 401) {
+              // Do not downgrade an active session to an anonymous SSE stream; retry after refresh cooldown
+              hadDisconnect = true;
+              if (!isClosed) {
+                reconnectTimeout = setTimeout(connect, 5000);
+              }
+              return;
             } else if (ticketRes.status === 404 || ticketRes.status >= 500 || (!isJson && !ticketRes.ok)) {
               consecutiveSseErrors += 1;
               hadDisconnect = true;
@@ -1511,14 +1502,21 @@ export const api = {
               }
             }
           } catch {
-            // Fall back to anonymous SSE or polling below
+            // Transient network error fetching ticket: retry or fall back instead of opening anonymous stream
             hadDisconnect = true;
+            consecutiveSseErrors += 1;
+            if (consecutiveSseErrors >= 2) {
+              startPollingFallback();
+            } else if (!isClosed) {
+              reconnectTimeout = setTimeout(connect, 3500);
+            }
+            return;
           }
         }
 
         if (isClosed || usePollingFallback) return;
         if (typeof EventSource === 'undefined') {
-          startPollingFallback();
+          startPollingFallback(undefined, true);
           return;
         }
 
@@ -1536,9 +1534,9 @@ export const api = {
         eventSource.addEventListener('realtime:fallback', (e) => {
           try {
             const payload = JSON.parse((e as MessageEvent).data || '{}');
-            startPollingFallback(payload?.pollIntervalMs);
+            startPollingFallback(payload?.pollIntervalMs, true);
           } catch {
-            startPollingFallback();
+            startPollingFallback(undefined, true);
           }
         });
 
@@ -1663,11 +1661,38 @@ export const api = {
       }
     };
 
+    const handleOnline = () => {
+      if (isClosed) return;
+      if (reconnectTimeout) {
+        clearTimeout(reconnectTimeout);
+        reconnectTimeout = null;
+      }
+      if (pollTimeout) {
+        clearTimeout(pollTimeout);
+        pollTimeout = null;
+      }
+      if (!serverRequestedPolling) {
+        usePollingFallback = false;
+        consecutiveSseErrors = 0;
+        pollCyclesSinceSseRetry = 0;
+        void connect();
+      } else {
+        void runPollCycle();
+      }
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', handleOnline);
+    }
+
     connect();
 
     // Return cleanup unsubscribe function
     return () => {
       isClosed = true;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', handleOnline);
+      }
       if (reconnectTimeout) clearTimeout(reconnectTimeout);
       if (pollTimeout) clearTimeout(pollTimeout);
       if (eventSource) {
@@ -1733,14 +1758,6 @@ export const api = {
   async getCommunities(): Promise<Community[]> {
     const res = await fetch(`${API_BASE}/communities`, { headers: getAuthHeaders() });
     return parseJsonOrThrow(res, 'Unable to load communities.');
-  },
-
-  async getCommunity(id: string): Promise<Community | null> {
-    const res = await fetch(`${API_BASE}/communities/${encodeURIComponent(id)}`, {
-      headers: getAuthHeaders(),
-    });
-    if (res.status === 404) return null;
-    return parseJsonOrThrow(res, 'Unable to load community.');
   },
 
   async createCommunity(data: {
@@ -1900,17 +1917,6 @@ export const api = {
       return data;
     } catch {
       return [];
-    }
-  },
-
-  async getLandmark(id: string): Promise<CampusLandmark | null> {
-    try {
-      const res = await fetch(`${API_BASE}/landmarks/${id}`, {
-        headers: getAuthHeaders(),
-      });
-      return parseJsonOrFallback(res, null);
-    } catch {
-      return null;
     }
   },
 
@@ -2557,18 +2563,6 @@ export const api = {
     }
   },
 
-  async recordAdvertisementEvent(adId: string, eventType: 'impression' | 'click') {
-    try {
-      await fetch(`${API_BASE}/advertisements/${adId}/event`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ eventType }),
-      });
-    } catch {
-      // ignore non-blocking tracking errors
-    }
-  },
-
   async adminListAdvertisements(): Promise<AdvertisementRecord[]> {
     const res = await fetch(`${API_BASE}/admin/advertisements`, { headers: getAuthHeaders() });
     return parseJsonOrThrow(res, 'Failed to load advertisements.');
@@ -2750,15 +2744,6 @@ export const api = {
     return parseJsonOrThrow<any>(res, 'Failed to update community.');
   },
 
-  async modRemoveCommunityMember(communityId: string, userId: string, reason = '') {
-    const res = await fetch(`${API_BASE}/mod/communities/${communityId}/members/${userId}`, {
-      method: 'DELETE',
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ reason }),
-    });
-    return parseJsonOrThrow<any>(res, 'Failed to remove community member.');
-  },
-
   async modGetHistory(scope: 'mine' | 'team' = 'mine'): Promise<ModerationHistoryEntry[]> {
     const res = await fetch(`${API_BASE}/mod/history?scope=${encodeURIComponent(scope)}`, {
       headers: getAuthHeaders(),
@@ -2832,16 +2817,6 @@ export const api = {
     });
     const result = await parseJsonOrThrow<any>(res, 'Failed to delete saved location.');
     return result;
-  },
-
-  async getLocationSearchHistory(params?: { search?: string; limit?: number }): Promise<LocationSearchHistoryItem[]> {
-    const qs = new URLSearchParams();
-    if (params?.search) qs.set('search', params.search);
-    if (params?.limit) qs.set('limit', String(params.limit));
-    const res = await fetch(`${API_BASE}/locations/history${qs.toString() ? `?${qs.toString()}` : ''}`, {
-      headers: getAuthHeaders(),
-    });
-    return parseJsonOrThrow(res, 'Failed to load location search history.');
   },
 
   async recordLocationSearch(data: {

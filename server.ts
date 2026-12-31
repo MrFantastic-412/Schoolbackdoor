@@ -86,7 +86,8 @@ async function startServer() {
         middlewareMode: true,
         host: '0.0.0.0',
         port: PORT,
-        hmr: process.env.DISABLE_HMR !== 'true' ? { server } : false,
+        ws: process.env.DISABLE_HMR !== 'true' ? { server } : false,
+        hmr: process.env.DISABLE_HMR !== 'true',
       },
       appType: 'spa',
     });

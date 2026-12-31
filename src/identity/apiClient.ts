@@ -5,6 +5,9 @@ import type {
   IdentityUser,
 } from './types';
 
+const BARE_HOSTNAME_API_RE =
+  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?::\d{1,5})?(?:\/api)?$/i;
+
 export function resolveIdentityApiBase(rawEnvUrl?: string): string {
   const configured =
     rawEnvUrl !== undefined
@@ -12,10 +15,14 @@ export function resolveIdentityApiBase(rawEnvUrl?: string): string {
       : typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_API_URL
         ? String((import.meta as any).env.VITE_API_URL)
         : '';
-  const trimmed = configured.trim().replace(/\/+$/, '');
+  const trimmed = configured.trim().replace(/^["']|["']$/g, '').replace(/\/+$/, '');
   if (!trimmed) return '/api';
   if (/^https?:\/\/[^/\s]+/i.test(trimmed) || trimmed.startsWith('/')) {
     return trimmed.endsWith('/api') ? trimmed : `${trimmed}/api`;
+  }
+  if (BARE_HOSTNAME_API_RE.test(trimmed)) {
+    const withProtocol = `https://${trimmed}`;
+    return withProtocol.endsWith('/api') ? withProtocol : `${withProtocol}/api`;
   }
   return '/api';
 }

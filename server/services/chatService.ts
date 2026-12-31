@@ -273,9 +273,7 @@ export const chatService = {
     `).all(...chatIds) as any[];
 
     const msgsByChat = new Map<string, any[]>();
-    let hasPotentialMentions = false;
     for (const m of allMsgs) {
-      if (m.text && m.text.includes('@')) hasPotentialMentions = true;
       if (!msgsByChat.has(m.chat_id)) {
         msgsByChat.set(m.chat_id, []);
       }

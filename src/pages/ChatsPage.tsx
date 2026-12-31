@@ -133,6 +133,7 @@ const ConversationRow: React.FC<ConversationRowProps> = memo(({ conv, draft, isS
 
   return (
     <button
+      type="button"
       onClick={() => onSelect(conv.id)}
       className={`w-full px-4 py-3.5 min-h-[64px] flex items-center gap-3 transition-colors text-left cursor-pointer ${
         isSelected
@@ -763,6 +764,7 @@ const MessageBubble: React.FC<MessageBubbleProps> = memo(
                 )}
                 {msg.status === 'failed' && (
                   <button
+                    type="button"
                     onClick={() => onRetry(msg)}
                     className="flex items-center gap-1 text-[#9E4B68] dark:text-[#E5A4BA] hover:underline cursor-pointer font-bold"
                   >
@@ -1592,6 +1594,7 @@ export const ChatsPage: React.FC<ChatsPageProps> = ({
               <div className="p-3 px-3.5 sm:px-4 border-b border-[#171613]/10 dark:border-[#F5EFE3]/10 flex items-center justify-between bg-[#FFFCF7]/70 dark:bg-[#181714]/85 backdrop-blur-md">
                 <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                   <button
+                    type="button"
                     onClick={() => {
                       triggerHaptic('tap');
                       setMobileShowThread(false);

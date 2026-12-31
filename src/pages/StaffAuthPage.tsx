@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import App from '../App';
 import { AuthModal } from '../components/auth/AuthModal';
 import { api } from '../api/client';

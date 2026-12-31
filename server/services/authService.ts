@@ -21,7 +21,6 @@ import {
   checkRateLimit,
   recordRateLimitEvent,
   CURRENT_TERMS_VERSION,
-  SESSION_POLICY,
   PRIVILEGED_SESSION_POLICY,
   PRIVILEGED_AUTH_LIMITS,
   isPrivilegedRole,

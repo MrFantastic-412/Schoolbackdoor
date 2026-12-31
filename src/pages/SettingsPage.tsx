@@ -4,45 +4,30 @@ import {
   Bell,
   Camera,
   Check,
-  Copy,
-  Download,
-  Eye,
-  EyeOff,
   FileText,
-  History,
   KeyRound,
-  Laptop,
-  Lock,
   MapPin,
   Monitor,
   Moon,
   Navigation,
-  RefreshCw,
   Shield,
-  ShieldAlert,
-  ShieldCheck,
-  Smartphone,
   Sun,
-  Tablet,
   Trash2,
   UserMinus,
 } from 'lucide-react';
 import {
   BlockedUser,
-  DeviceSession,
   RecoveryCodeStatus,
   StudentProfile,
-  UserSecurityEvent,
 } from '../types';
 import { api } from '../api/client';
 import { CAMPUS_AREA_OPTIONS, snapCoordsToArea } from '../data/locationAreas';
-import { GlassButton, GlassCard, GlassPasswordInput, GlassTab } from '../components/glass';
+import { GlassButton, GlassCard, GlassTab } from '../components/glass';
 import { UserAvatar } from '../components/common/UserAvatar';
 import { SecurityRecoverySection } from '../components/settings/SecurityRecoverySection';
 import { IMAGE_UPLOAD_GUIDANCE } from '../utils/imageCompression';
 import { ThemePreference, useTheme } from '../utils/useTheme';
 import { triggerHaptic } from '../utils/haptics';
-import { evaluatePasswordStrength } from '../utils/passwordStrength';
 import { clearStoredIdentity } from '../identity/storage';
 
 const AvatarCropModal = lazy(() =>
@@ -80,28 +65,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const [sessions, setSessions] = useState<DeviceSession[]>([]);
-  const [sessionLimits, setSessionLimits] = useState({
-    maxActiveDevices: 5,
-    accessTtlMinutes: 15,
-    refreshTtlDays: 30,
-    maxLifetimeDays: 90,
-  });
-  const [isLoadingSessions, setIsLoadingSessions] = useState(false);
-  const [revokingSessionId, setRevokingSessionId] = useState<string | null>(null);
-
-  const [currentPasswordInput, setCurrentPasswordInput] = useState('');
-  const [newPasswordInput, setNewPasswordInput] = useState('');
-  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
-  const [showNewPassword, setShowNewPassword] = useState(false);
-  const [isChangingPassword, setIsChangingPassword] = useState(false);
-
-  const [mfaEnabled, setMfaEnabled] = useState(false);
-  const [mfaSetup, setMfaSetup] = useState<{ secret: string; otpauthUri: string; sampleCurrentCode?: string } | null>(null);
-  const [mfaCodeInput, setMfaCodeInput] = useState('');
-  const [mfaDisablePassword, setMfaDisablePassword] = useState('');
-  const [isMfaBusy, setIsMfaBusy] = useState(false);
-
   const [notifyMentions, setNotifyMentions] = useState<boolean>(profile?.notifyMentions !== false);
   const [examAlerts, setExamAlerts] = useState<boolean>(profile?.notifyCommunityAlerts !== false);
   const [hostelAlerts, setHostelAlerts] = useState<boolean>(profile?.notifyHostelAlerts !== false);
@@ -127,19 +90,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [notifSavedSuccess, setNotifSavedSuccess] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
-  const [recoveryStatus, setRecoveryStatus] = useState<RecoveryCodeStatus | null>(null);
-  const [regenPassword, setRegenPassword] = useState('');
-  const [isRegeneratingCodes, setIsRegeneratingCodes] = useState(false);
-  const [freshRecoveryCodes, setFreshRecoveryCodes] = useState<string[] | null>(null);
-  const [copiedFreshCodes, setCopiedFreshCodes] = useState(false);
-  const [deviceResetPassword, setDeviceResetPassword] = useState('');
-  const [showDeviceResetPassword, setShowDeviceResetPassword] = useState(false);
-  const [isGeneratingResetCode, setIsGeneratingResetCode] = useState(false);
-  const [activeDeviceResetCode, setActiveDeviceResetCode] = useState<{ code: string; expiresAt: string } | null>(null);
-  const [resetCodeSecondsLeft, setResetCodeSecondsLeft] = useState(0);
-  const [copiedDeviceResetCode, setCopiedDeviceResetCode] = useState(false);
-  const [securityEvents, setSecurityEvents] = useState<UserSecurityEvent[]>([]);
-  const [isLoadingEvents, setIsLoadingEvents] = useState(false);
   const [isAvatarModalOpen, setIsAvatarModalOpen] = useState(false);
   const [isUpdatingAvatar, setIsUpdatingAvatar] = useState(false);
 
@@ -176,66 +126,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
   };
 
-  const loadSessionsAndSecurity = async () => {
-    if (!profile?.userId) return;
-    setIsLoadingSessions(true);
-    setIsLoadingEvents(true);
-    try {
-      const [data, rcStatus, eventsList] = await Promise.all([
-        api.getMySessions(),
-        api.getRecoveryCodeStatus().catch(() => null),
-        api.getMySecurityEvents(20).catch(() => []),
-      ]);
-      setSessions(data.sessions || []);
-      setSessionLimits({
-        maxActiveDevices: data.maxActiveDevices || 5,
-        accessTtlMinutes: data.accessTtlMinutes || 15,
-        refreshTtlDays: data.refreshTtlDays || 30,
-        maxLifetimeDays: data.maxLifetimeDays || 90,
-      });
-      if (rcStatus) {
-        setRecoveryStatus(rcStatus);
-        onRecoveryStatusChanged?.(rcStatus);
-      }
-      setSecurityEvents(eventsList || []);
-      if (profile.role === 'admin' || profile.role === 'moderator') {
-        const mfaRes = await api.getMfaStatus();
-        setMfaEnabled(Boolean(mfaRes.mfaEnabled));
-      }
-    } catch (e) {
-      console.warn('Failed to load active sessions:', e);
-    } finally {
-      setIsLoadingSessions(false);
-      setIsLoadingEvents(false);
-    }
-  };
-
-  useEffect(() => {
-    if (!activeDeviceResetCode) {
-      setResetCodeSecondsLeft(0);
-      return;
-    }
-    const updateCountdown = () => {
-      const diffSec = Math.max(0, Math.floor((new Date(activeDeviceResetCode.expiresAt).getTime() - Date.now()) / 1000));
-      setResetCodeSecondsLeft(diffSec);
-      if (diffSec === 0) {
-        setActiveDeviceResetCode(null);
-      }
-    };
-    updateCountdown();
-    const timer = window.setInterval(updateCountdown, 1000);
-    return () => window.clearInterval(timer);
-  }, [activeDeviceResetCode]);
-
   useEffect(() => {
     loadBlockedUsers();
   }, []);
-
-  useEffect(() => {
-    if (profile?.userId && activeSettingsTab === 'devices') {
-      loadSessionsAndSecurity();
-    }
-  }, [profile?.userId, activeSettingsTab]);
 
   const noticeTimerRef = useRef<number | null>(null);
   const savedTimerRef = useRef<number | null>(null);
